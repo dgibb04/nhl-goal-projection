@@ -1,0 +1,74 @@
+---
+title: "Data Exploration & Feature Selection"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(readr)
+library(dplyr)
+library(tidyr)
+```
+
+# 1. Load the final dataset
+
+`02_build_dataset.R` assembles the wide dataset from raw MoneyPuck files.
+`03_select_features.R` reduces it to 31 columns with pooled 3-year rates,
+on-ice shares from raw counts, and deployment measures.
+
+```{r load}
+d <- read_csv(here::here("data/processed/model_data.csv"), show_col_types = FALSE)
+cat(nrow(d), "rows x", ncol(d), "columns\n")
+```
+
+# 2. Column reference
+
+```{r column-ref}
+ref <- read_csv(here::here("data/processed/column_reference.csv"), show_col_types = FALSE)
+ref |> select(name, group, type, description) |> print(n = 31)
+```
+
+# 3. Summary statistics
+
+```{r summary}
+summary(d)
+```
+
+# 4. Response variable
+
+```{r response}
+summary(d$gs_gp)
+hist(d$gs_gp, breaks = 40, main = "Game Score per Game", xlab = "gs_gp")
+```
+
+# 5. Categorical summaries
+
+```{r categoricals}
+count(d, target_season)
+count(d, position)
+count(d, pos_group)
+count(d, shoots)
+count(d, changed_team, team_tier)
+```
+
+# 6. Predictor correlations with response
+
+```{r correlations}
+num_preds <- d |>
+  select(where(is.numeric), -playerId, -gp) |>
+  select(-gs_gp)
+cors <- sort(cor(num_preds, d$gs_gp)[,1], decreasing = TRUE)
+data.frame(predictor = names(cors), r = round(cors, 4))
+```
+
+# 7. Missing values
+
+```{r missingness}
+na_counts <- colSums(is.na(d))
+if (any(na_counts > 0)) {
+  data.frame(column = names(na_counts[na_counts > 0]),
+             n_missing = na_counts[na_counts > 0])
+} else {
+  cat("No missing values.\n")
+}
+```
