@@ -1,5 +1,147 @@
 ---
-title: "03_pass2"
+title: "NHL Game Score Projection: Pass 2, Team Information"
 output: html_document
 ---
 
+Starting model: `sel_AIC` from pass 1. Training rows only (n = 419).
+
+```{r setup, message = FALSE}
+library(tidyverse); library(broom); library(here); library(knitr)
+source(here("R/selection_helpers.R"))
+source(here("R/model_log.R"))
+load_model_log()
+
+if (!file.exists(here("data/processed/model_data_pass2.csv"))) {
+  old_wd <- setwd(here()); source(here("R/04_pass2_features.R")); setwd(old_wd)
+}
+
+d <- read_csv(here("data/processed/model_data_pass2.csv"), show_col_types = FALSE) |>
+  mutate(
+    pos_group     = factor(pos_group, levels = c("Forward", "Defence")),
+    team_tier     = factor(team_tier, levels = c("Top", "Middle", "Bottom")),
+    changed_team  = factor(changed_team, levels = c("No", "Yes")),
+    target_season = factor(target_season, levels = c("2024-25", "2025-26")),
+    move_type     = factor(move_type, levels = c("Stayed", "Moved up", "Sideways", "Moved down")),
+    moved_t2_t1   = factor(moved_t2_t1, levels = c("No", "Yes")),
+    moved_t3_t2   = factor(moved_t3_t2, levels = c("No", "Yes"))
+  )
+train <- filter(d, target_season == "2024-25")
+
+base_terms <- attr(terms(get_model("sel_AIC")), "term.labels")
+m_base <- lm(make_formula("gs_gp", base_terms), data = train)
+stopifnot(nrow(train) == 419, isTRUE(all.equal(coef(m_base), coef(get_model("sel_AIC")))))
+```
+
+## 1. Who moved, and how?
+
+**Question:** Are the move groups big enough to test, and do raw changes differ by direction?
+**Test:** Group sizes and mean Game Score by move type.
+
+```{r move-groups}
+train |>
+  group_by(move_type) |>
+  summarise(n = n(), gs_last_season = mean(gs_lag1), gs_this_season = mean(gs_gp),
+            change = mean(gs_gp - gs_lag1), team_diff = mean(team_diff)) |>
+  kable(digits = 3)
+count(train, moved_t2_t1)
+count(train, n_moves_3yr)
+```
+There are fairly meaningful sample sizes of players who had changed teams, and the raw numbers do suggest that changing teams has a meaningful impact.
+
+## 2. Does any team information improve the model?
+
+**Question:** Does each team idea add to the working model?
+**Test:** Partial F-test (nested changes), change in BIC, leave-one-out RMSE. Keep only if p < 0.05 and BIC drops.
+
+```{r team-tests}
+swap <- function(old, new) c(setdiff(base_terms, old), new)
+
+variants <- list(
+  `+ team_diff`               = c(base_terms, "team_diff"),
+  `+ old team strength`       = c(base_terms, "old_team_pt_pct"),
+  `+ new team points %`       = c(base_terms, "team_pt_pct"),
+  `+ team strength, 3 seasons`= c(base_terms, "team_pt_lag1", "team_pt_lag2", "team_pt_lag3"),
+  `+ earlier moves`           = c(base_terms, "moved_t2_t1", "moved_t3_t2"),
+  `+ number of moves`         = c(base_terms, "n_moves_3yr"),
+  `changed_team -> move_type` = swap("changed_team", "move_type"),
+  `team_tier -> team_pt_pct`  = swap("team_tier", "team_pt_pct")   # not nested: no F-test
+)
+
+test_variant <- function(terms, name) {
+  m <- lm(make_formula("gs_gp", terms), data = train)
+  extra_df <- length(coef(m)) - length(coef(m_base))
+  a <- if (extra_df > 0) anova(m_base, m) else NULL
+  tibble(change = name, extra_df = extra_df,
+         F = if (is.null(a)) NA_real_ else a$F[2],
+         p_value = if (is.null(a)) NA_real_ else a$`Pr(>F)`[2],
+         d_BIC = BIC(m) - BIC(m_base),
+         loo_rmse = sqrt(mean(loo_resid(m)^2)))
+}
+
+bind_rows(
+  tibble(change = "working model", extra_df = 0, F = NA, p_value = NA, d_BIC = 0,
+         loo_rmse = sqrt(mean(loo_resid(m_base)^2))),
+  imap_dfr(variants, test_variant)
+) |>
+  kable(digits = 4)
+```
+
+**Result:** Only new team points % helps: added to the model, F = 13.5, p = 0.0003, BIC −8.3,
+leave-one-out RMSE 0.1574 → 0.1553. Replacing tier with points % also lowers BIC (−8.3,
+RMSE 0.1566) with one fewer coefficient. Everything else fails (p > 0.2, BIC worse):
+direction of the move (team_diff), old team strength, team strength over three seasons,
+earlier moves, number of moves, and move_type (p = 0.33).
+
+**Meaning for the model:** What matters is how strong the new team is, measured precisely,
+not where the player came from, the direction of the move, or his team history. Keeping
+tier and points % together makes the tier coefficients uninterpretable (tier is cut from
+points %), so points % replaces tier.
+
+## 3. How big is the effect?
+
+**Question:** For the change(s) kept in Section 2, what is the size and direction of the effect?
+**Test:** Coefficients with 95% CIs. Edit `keep` first.
+
+```{r keep-coefs}
+keep <- c(setdiff(base_terms, "team_tier"), "team_pt_pct")   # replace tier with new team points %
+
+m_keep <- lm(make_formula("gs_gp", keep), data = train)
+tidy(m_keep, conf.int = TRUE) |>
+  filter(grepl("team|move", term)) |>
+  kable(digits = 4)
+```
+
+**Result:** New team points % +0.35 per 1.0 (95% CI 0.20–0.50, p < 0.001): about +0.035
+Game Score per game for each 0.10 of points % (roughly the gap between a .450 and a .550
+team). Changed team −0.062 (95% CI −0.095 to −0.028, p = 0.0003).
+
+**Meaning for the model:** Players produce more on stronger teams, smoothly across the range; moving still costs about 0.06 per game after accounting for the new team's strength. Both effects are clear and interpretable.
+
+## 4. Does it predict better?
+
+**Question:** Does the new model predict the same players better than the working model?
+**Test:** Paired t-test on each player's squared leave-one-out error.
+
+```{r compare}
+log_model("p2_team", m_keep, step = "P2 team info", parent = "sel_AIC", note = "sel_AIC + chosen team change")
+cmp <- compare_two("sel_AIC", "p2_team")
+kable(cmp$summary, digits = 4)
+kable(cmp$paired_t_test, digits = 5)
+```
+
+**Result:** Adjusted R² 0.7928 → 0.7945, BIC −8.3 (one fewer coefficient), leave-one-out
+RMSE 0.1574 → 0.1566; paired t-test p = 0.51 (CI includes 0).
+
+**Meaning for the model:** Points % replaces tier with a simpler, interpretable term and an
+equal or slightly better fit, but no significant gain in prediction.
+
+**Decision:** replace `team_tier` with `team_pt_pct`; keep `changed_team`; add none of the
+other team information. Recheck once age, collinearity and lag weights are settled.
+
+
+## Save the chosen model for the next step
+
+```{r save-current}
+dir.create(here("output/specs"), showWarnings = FALSE)
+writeLines(keep, here("output/specs/current_terms.txt"))   # terms of the chosen model (p2_team)
+```
