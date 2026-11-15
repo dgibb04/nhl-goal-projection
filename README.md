@@ -15,5 +15,7 @@ After cloning, run `renv::restore()` to install the package versions in `renv.lo
 1. `R/01_get_standings.R`
 2. `R/02_build_dataset.R`
 3. `R/03_select_features.R`
-4. `analysis/explore.Rmd`
-5. `analysis/02_modelling.Rmd`
+4. `R/04_pass2_features.R`
+5. `analysis/explore.Rmd`
+6. `analysis/02_modelling.Rmd`
+7. `analysis/03_pass2.Rmd`

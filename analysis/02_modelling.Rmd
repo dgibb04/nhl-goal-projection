@@ -1,0 +1,1100 @@
+---
+title: "NHL Game Score Projection: EDA and Model Building (Steps 0–5)"
+output: html_notebook
+---
+
+This notebook is meant to be run chunk by chunk in RStudio. It covers the data
+description and exploratory analysis (rubric B) and the first five model-building
+steps (rubric C1, C2): benchmarks, the initial model, screening, forward selection,
+and a backward check with multicollinearity diagnostics. Interactions (Step 6) and
+later steps come in a later pass.
+
+**Modelling choices for this version:**
+
+- Past Game Score is **not** a candidate predictor; it is kept only as a benchmark
+  (Steps 0–1). The model asks which underlying stats predict next season's Game Score.
+- Each stat enters as **one block of its three seasons** (t-1, t-2, t-3), so a
+  stat is either in the model for all three seasons or not at all.
+- Selection is deliberately lenient, to let in any information that improves the
+  model: the main model is chosen by **adjusted R²**, and F-test (α = 0.20), AIC and
+  BIC selections are shown beside it.
+
+## Setup
+
+Load the packages, the model-selection helpers (`R/selection_helpers.R`) and the
+model log (`R/model_log.R`). The log records every model we may cite, with its fit
+statistics and the F-test against its parent model, in `output/model_log.csv`.
+
+```{r setup}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = TRUE)
+
+library(tidyverse)  # data handling and ggplot2 (Week 01)
+library(car)        # vif()
+library(broom)      # tidy model output
+library(here)       # file paths relative to the project root
+library(knitr)      # kable() tables
+
+source(here("R/selection_helpers.R"))  # screen_candidates(), forward_select(), prune_terms()
+source(here("R/model_log.R"))          # log_model(), model_table(), coef_path()
+load_model_log()                       # pick up models logged in an earlier session
+```
+
+What to look for:
+
+- No errors. Messages about masked functions (e.g. `dplyr::filter`) are normal.
+- `load_model_log()` returns silently; on a first run there is no log yet.
+
+### Build the data if needed
+
+`data/processed/` is not in git, so on a fresh clone the modelling file has to be
+rebuilt from the raw data. The two scripts use paths relative to the project root,
+so we run them from there.
+
+```{r build-if-missing}
+if (!file.exists(here("data/processed/model_data.csv"))) {
+  old_wd <- setwd(here())                 # scripts expect the project root
+  source(here("R/02_build_dataset.R"))    # -> data/processed/model_data_wide.csv
+  source(here("R/03_select_features.R"))  # -> data/processed/model_data.csv
+  setwd(old_wd)
+}
+```
+
+What to look for:
+
+- If the file already exists, this chunk does nothing.
+- If it runs, both scripts stop with an error when one of their checks fails.
+
+### Read the data and set factor levels
+
+CSV files do not store factor levels, so we set them again here. The first level
+is the reference group that R's dummy (indicator) coding compares the others
+against.
+
+```{r read-data}
+d <- read_csv(here("data/processed/model_data.csv"), show_col_types = FALSE) |>
+  mutate(
+    position      = factor(position, levels = c("Centre", "Left wing", "Right wing", "Defence")),
+    pos_group     = factor(pos_group, levels = c("Forward", "Defence")),
+    shoots        = factor(shoots, levels = c("L", "R")),
+    team_tier     = factor(team_tier, levels = c("Top", "Middle", "Bottom")),
+    changed_team  = factor(changed_team, levels = c("No", "Yes")),
+    target_season = factor(target_season, levels = c("2024-25", "2025-26"))
+  )
+
+# A typo in a level name would silently turn values into NA, so check
+stopifnot(!anyNA(select(d, position, pos_group, shoots, team_tier, changed_team, target_season)))
+
+cat_vars <- c("position", "pos_group", "shoots", "team_tier", "changed_team")
+sapply(d[cat_vars], levels)   # first level listed = reference group
+```
+
+What to look for:
+
+- `stopifnot()` passes, so every value matched a level.
+- The first level of each factor is the reference: Centre, Forward, L, Top, No.
+
+### Training and test rows
+
+All model choices are made on the 2024-25 targets. The 2025-26 targets are the
+out-of-time test set.
+
+```{r train-test}
+train <- filter(d, target_season == "2024-25")   # build and choose models here
+test  <- filter(d, target_season == "2025-26")   # scored once, in a later pass
+
+stopifnot(nrow(train) == 419, nrow(test) == 421)
+c(train = nrow(train), test = nrow(test))
+```
+
+> **Note:** every table, plot and model below uses `train` only (n = 419). The test
+> rows are not looked at until the chosen model is scored once, in a later pass.
+> This keeps the test a fair check of how well the model predicts a new season.
+
+What to look for:
+
+- 419 training rows and 421 test rows, as built by the pipeline.
+
+### Predictor groups
+
+Each candidate is one **term** for the selection helpers, so all its columns enter
+or leave together and are tested with one multi-df partial F-test (Week 04). A
+stat's block is its three season columns, e.g.
+`goals_lag1 + goals_lag2 + goals_lag3` (3 df).
+
+```{r predictor-groups}
+# 16 stats, each available for seasons t-1, t-2, t-3 (built in R/03_select_features.R)
+lag_stats <- c("toi", "goals", "xg", "shots", "a1", "a2", "blocks", "net_pen", "net_fo",
+               "oi_xg_pct", "oi_corsi_pct", "oi_fenwick_pct", "pp_share", "pk_share",
+               "oz_start_pct", "gp")
+
+# One block per stat: "goals_lag1 + goals_lag2 + goals_lag3"
+stat_blocks <- set_names(map_chr(lag_stats, ~ paste0(.x, "_lag", 1:3, collapse = " + ")),
+                         lag_stats)
+
+# All candidate terms, named by group (the names label the output tables)
+cands <- c(stat_blocks,
+           age = "age + I(age^2)", position = "position", pos_group = "pos_group",
+           shoots = "shoots", team_tier = "team_tier", changed_team = "changed_team")
+
+# Short group name for a term string, for readable tables
+group_of <- function(term) names(cands)[match(term, cands)]
+
+tibble(group = names(cands), term = unname(cands))
+```
+
+What to look for:
+
+- 22 candidate groups: 16 three-season stat blocks, age with its square, and 5 factors.
+- `position` and `pos_group` are alternatives: `pos_group` is `position` with the three forward positions merged.
+
+## B. Data description and exploratory analysis
+
+### B1. Data overview
+
+```{r overview}
+tibble(
+  item  = c("Rows (player-seasons)", "Distinct players", "Training rows (2024-25 targets)",
+            "Test rows (2025-26 targets)", "Columns in model_data.csv"),
+  value = c(nrow(d), n_distinct(d$playerId), nrow(train), nrow(test), ncol(d))
+) |>
+  kable()
+```
+
+- **Source:** season summaries for NHL skaters from [MoneyPuck.com](https://moneypuck.com),
+  2021-22 to 2025-26, plus birth dates and handedness from MoneyPuck's player lookup,
+  and final standings from the NHL API.
+- **Unit of observation:** one player in one target season. The predictors come
+  only from the three seasons before it (t-1, t-2, t-3); each stat is a per-game
+  rate or a share, computed separately for each of those seasons.
+- **Target seasons:** 2024-25 and 2025-26. Some players appear in both, so
+  `nrow(d)` is larger than the number of distinct players.
+- **Filters:** at least 40 games in the target season, and at least 20 games in each
+  of the three prior seasons, so every rate is based on a reasonable sample.
+- **Why Game Score per game:** Game Score combines a skater's goals, assists,
+  shots, blocked shots, penalties, faceoffs and on-ice shot and goal results into
+  one number per game. Dividing by games played puts players with different
+  numbers of games on the same scale, and it gives a continuous response suitable
+  for linear regression.
+
+***INTERPRETATION***
+The data matches what I expected from my pruning and pipelining.  Some players repeat (played in both 24-25 and 25-26, so will have to test how model performed on both categories of players, seenish/unseen)
+
+
+### B2. Variable table
+
+Built from `data/processed/column_reference.csv`, which `R/03_select_features.R`
+writes alongside the data. Only variables used in modelling are listed: the
+response, the games-played filter, the Game Score lags (benchmark only), and the
+candidate predictors. Each stat's three season columns are shown as one row.
+The pooled `_3yr` columns in the file are not used in this version.
+
+```{r variable-table}
+ref <- read_csv(here("data/processed/column_reference.csv"), show_col_types = FALSE)
+
+# Type column: for factors, list the levels and mark the reference group
+type_levels <- function(v) {
+  if (v %in% names(train) && is.factor(train[[v]])) {
+    lv <- levels(train[[v]])
+    paste0("factor: ", paste(lv, collapse = " / "), " (ref: ", lv[1], ")")
+  } else "numeric"
+}
+
+ref |>
+  filter(group %in% c("filter", "response", "gs_history", "season_lag", "player", "team")) |>
+  # Collapse goals_lag1, goals_lag2, goals_lag3 into one row "goals_lag1-3"
+  mutate(name        = if_else(group == "season_lag", sub("_lag[123]$", "_lag1-3", name), name),
+         description = sub(", season t-[123]$", ", seasons t-1, t-2, t-3", description)) |>
+  distinct(name, .keep_all = TRUE) |>
+  mutate(type = map_chr(name, type_levels)) |>
+  select(Variable = name, Group = group, `Type / levels` = type,
+         Meaning = description, Units = units) |>
+  kable()
+```
+
+***INTERPRETATION***
+All columns labelled properly
+
+### B3. Summary statistics
+
+Mean, SD, minimum, median and maximum for the response, the Game Score
+benchmark, and the main numeric predictors. Stats are
+shown for season t-1; seasons t-2 and t-3 have similar ranges.
+
+```{r summary-stats}
+main_numeric <- c("gs_gp", "gs_lag1", "toi_lag1", "goals_lag1", "xg_lag1", "shots_lag1",
+                  "a1_lag1", "a2_lag1", "net_fo_lag1", "oi_xg_pct_lag1", "pp_share_lag1",
+                  "pk_share_lag1", "gp_lag1", "age")
+
+train |>
+  select(all_of(main_numeric)) |>
+  pivot_longer(everything(), names_to = "variable") |>
+  mutate(variable = factor(variable, levels = main_numeric)) |>   # keep the order above
+  group_by(variable) |>
+  summarise(mean = mean(value), sd = sd(value), min = min(value),
+            median = median(value), max = max(value)) |>
+  kable(digits = 3)
+```
+***INTERPRETATION***
+Game score, our target, has right skew.  Values fall on very different scales.  
+
+### B4. Categorical tables
+
+Counts for each factor, the team change × team tier cross-table, and mean
+Game Score per game by group (Week 04 categorical predictors).
+
+```{r cat-counts}
+# Count and percentage for each level of each factor
+map_dfr(cat_vars, function(v) {
+  train |>
+    count(level = .data[[v]]) |>
+    mutate(variable = v, pct = 100 * n / sum(n), .before = 1)
+}) |>
+  kable(digits = 1)
+```
+***INTERPRETATION***
+Fairly even and logical distribution across teams and positions.  Overlabelling of Cs is a common flaw in data (many players start in junior leagues as Cs, but actually play wing in the NHL), more lefties than righties follows logically.
+
+Less data for worse teams, which logically tracks since worse teams switch players often and have players not meet thresholds (younger so no previous seasons, etc).
+
+```{r cat-crosstab}
+# Team change by team tier, with row and column totals
+addmargins(table(changed_team = train$changed_team, team_tier = train$team_tier))
+```
+
+What to look for:
+
+- Whether players who changed teams are spread evenly across tiers.
+- Empty or very small cells would make a later changed_team × team_tier interaction hard to estimate.
+
+Team changes spread evenly across tiers consistent with amount of data
+
+```{r cat-means}
+# Mean, SD and count of the response within each group
+map_dfr(c("pos_group", "changed_team", "team_tier"), function(v) {
+  train |>
+    group_by(level = .data[[v]]) |>
+    summarise(n = n(), mean_gs_gp = mean(gs_gp), sd_gs_gp = sd(gs_gp)) |>
+    mutate(variable = v, .before = 1)
+}) |>
+  kable(digits = 3)
+```
+
+***INTERPRETATION***
+Forwards tend to have higher game score, which is a categorical factor.  Logically, players on better teams having higher game scores make sense.  Interesting, players switching teams have a meaningfully lower mean game score, which is surprising.  Will have to look deeper if this is caused by drop in performance on new team, or the fact that good players are less likely to drop.  
+
+### B5. Exploratory plots
+
+All plots use ggplot2.
+
+#### 1. Distribution of Game Score per game, by position group
+
+```{r plot-gs-distribution}
+ggplot(train, aes(x = gs_gp)) +
+  geom_histogram(bins = 30, fill = "steelblue", colour = "white") +
+  facet_wrap(~ pos_group, ncol = 1) +
+  labs(title = "Distribution of Game Score per game (2024-25 targets)",
+       x = "Game Score per game (target season)", y = "Number of players") +
+  theme_minimal()
+```
+
+***INTERPRETATION***
+
+Game Score per game is right-skewed for both forwards and defencemen: most players sit between about 0.1 and 0.9, with a thin tail of high scorers. This fits how offence is concentrated: the first power-play unit is only 5 of a team’s 18 skaters (usually four forwards and one defenceman), and those players accumulate points well above the median. That also explains why forwards spread wider than defencemen (SD 0.34 vs. 0.28). The skew and unequal spread are flags for the normality and constant-variance assumptions, checked in diagnostics.
+
+#### 2. This season vs. last season
+
+The dashed line is y = x ("same as last season"); the blue line is the least-squares
+fit (Week 03).
+
+```{r plot-gs-vs-lag1}
+ggplot(train, aes(x = gs_lag1, y = gs_gp)) +
+  geom_point(alpha = 0.4) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed") +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(title = "Game Score per game: target season vs. previous season",
+       subtitle = "Dashed: y = x (no change). Blue: least-squares line.",
+       x = "Game Score per game, season t-1", y = "Game Score per game, target season") +
+  theme_minimal()
+```
+***INTERPRETATION***
+Current and previous Game Score are strongly related (R² = 0.75), but the fitted line is flatter than y = x (slope 0.82, 95% CI 0.78–0.87): players well above average tend to drop the next season and those below average tend to improve. This is regression to the mean; part of any one season’s result reflects luck (shooting percentage, power-play time, linemates) that doesn’t repeat. The scatter also widens as last season’s value increases, so prediction errors are larger for high scorers, a sign of non-constant variance to check in diagnostics (possibly addressed with weighted least squares).
+#### 3. How the predictive value of past seasons decays
+
+Correlation of the response with each stat in seasons t-1, t-2 and t-3. Game
+Score itself is included as the benchmark. Stats are sorted by their t-1
+correlation.
+
+```{r plot-lag-correlation, fig.height = 6}
+lag_cor <- map_dfr(c("gs", lag_stats), function(s) {
+  tibble(stat = s, season = c("t-1", "t-2", "t-3"),
+         r = map_dbl(1:3, ~ cor(train$gs_gp, train[[paste0(s, "_lag", .x)]])))
+})
+
+stat_order <- lag_cor |> filter(season == "t-1") |> arrange(r) |> pull(stat)
+
+ggplot(lag_cor, aes(x = r, y = factor(stat, levels = stat_order), colour = season)) +
+  geom_vline(xintercept = 0, colour = "grey60") +
+  geom_point(size = 2.5) +
+  labs(title = "Correlation of target-season Game Score with each stat, by season",
+       subtitle = "gs = Game Score itself (benchmark, not a candidate)",
+       x = "Pearson correlation with Game Score per game", y = NULL, colour = "Season") +
+  theme_minimal()
+```
+***INTERPRETATION***
+For almost every stat, the most recent season is the most strongly correlated with next season’s Game Score, and the correlation fades with each season back (e.g. Game Score itself: about 0.89, 0.85 and 0.80 for t-1, t-2 and t-3). Older seasons still carry information, which supports weighting recent seasons more heavily rather than dropping older ones. Shots and primary assists are the strongest individual stats. Penalty-kill share and blocks are negatively correlated, because Game Score mainly rewards offence and those are defensive roles. Corsi% and Fenwick% are nearly identical, an early warning of redundant predictors.  Which makes sense, as both corsi and fenwick are measures of on ice shot attempts, just with 1 including blocked shots and one not.
+
+
+#### 4. Game Score by each categorical predictor
+
+```{r plot-cat-boxplots}
+var_labels <- c(position = "Position", pos_group = "Position group", shoots = "Shoots",
+                team_tier = "Team tier", changed_team = "Changed team")
+
+box_data <- train |>
+  select(gs_gp, all_of(cat_vars)) |>
+  mutate(across(all_of(cat_vars), as.character)) |>
+  pivot_longer(-gs_gp, names_to = "variable", values_to = "level") |>
+  # Keep each factor's own level order (reference first) inside its panel
+  mutate(key = factor(paste(variable, level, sep = "__"),
+                      levels = unlist(map(cat_vars, ~ paste(.x, levels(train[[.x]]), sep = "__")))),
+         variable = factor(var_labels[variable], levels = var_labels))
+
+ggplot(box_data, aes(x = key, y = gs_gp)) +
+  geom_boxplot(fill = "grey90") +
+  facet_wrap(~ variable, scales = "free_x") +
+  scale_x_discrete(labels = function(x) sub(".*__", "", x)) +
+  labs(title = "Game Score per game by categorical predictor",
+       x = NULL, y = "Game Score per game (target season)") +
+  theme_minimal()
+```
+
+***INTERPRETATION***
+Forwards have a higher median and a wider spread than defencemen, consistent with high-end point production coming mostly from forwards, a major driver of Game Score. The three forward positions look similar, suggesting forward vs. defence captures the positional difference. Handedness shows no difference. Median Game Score falls from top- to bottom-tier teams, with the largest drop to the bottom tier. Players who changed teams have a lower median and a narrower spread with few high scorers, consistent with stars rarely moving, the selection effect to investigate.
+
+#### 5. Correlation heatmap of the numeric predictors
+
+High correlations among predictors are an early warning of multicollinearity
+(Week 07, assumptions about the predictors).
+
+Shown for season t-1 of each stat, plus age; the pattern between stats is
+similar in the other seasons.
+
+```{r plot-cor-heatmap, fig.width = 9, fig.height = 8}
+num_preds <- c(paste0(lag_stats, "_lag1"), "age")
+
+cor_long <- cor(train[num_preds]) |>
+  as_tibble(rownames = "var1") |>
+  pivot_longer(-var1, names_to = "var2", values_to = "r") |>
+  mutate(var1 = factor(var1, levels = num_preds),
+         var2 = factor(var2, levels = rev(num_preds)))
+
+ggplot(cor_long, aes(x = var1, y = var2, fill = r)) +
+  geom_tile() +
+  geom_text(aes(label = sprintf("%.2f", r)), size = 2.3) +
+  scale_fill_gradient2(low = "firebrick", mid = "white", high = "steelblue",
+                       midpoint = 0, limits = c(-1, 1)) +
+  labs(title = "Correlations among numeric predictors, season t-1 (training rows)",
+       x = NULL, y = NULL, fill = "Pearson r") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+***INTERPRETATION***
+Most of the correlation structure comes from three sources: near-duplicate measures (shot-share family; goals/shots/xG), a shared offensive-vs-defensive deployment pattern, and position. The first calls for choosing one measure per family, the second makes deployment coefficients hard to interpret separately, and the third is handled by including position. Age, faceoffs and penalties carry largely separate information.
+
+#### 5b. Correlation between a stat's own seasons
+
+Within a block, the three seasons of the same stat are usually strongly
+correlated. That makes the separate season coefficients imprecise, even when the
+block as a whole is clearly useful.
+
+```{r lag-self-correlation}
+map_dfr(lag_stats, function(s) {
+  x <- train[paste0(s, "_lag", 1:3)]
+  tibble(stat = s,
+         `t-1 vs t-2` = cor(x[[1]], x[[2]]),
+         `t-2 vs t-3` = cor(x[[2]], x[[3]]),
+         `t-1 vs t-3` = cor(x[[1]], x[[3]]))
+}) |>
+  arrange(desc(`t-1 vs t-2`)) |>
+  kable(digits = 3)
+```
+Most stats are highly correlated with themselves from one season to the next, and the correlation weakens the further apart the seasons are. Role- and habit-driven stats are the most stable: blocks, xG, power-play share, shots and ice time all correlate about 0.9 between consecutive seasons, because coaches deploy the same players the same way and players keep their shooting habits. Outcome stats that depend more on luck are noisier: goals (0.80) are less stable than shots and xG, since whether a shot goes in has a large luck component, and secondary assists (0.70) and net penalties (0.67) depend on teammates, opponents and referees. Games played barely carries over (0.20), consistent with injuries being mostly random.
+
+Because a stable stat’s three seasons are nearly interchangeable, the model can’t tell which season deserves the weight. The separate season coefficients will have large standard errors and high VIFs even when the stat as a whole matters, which motivates testing a single weighted average instead of three separate seasons (Step 7). Since this stability seems to come largely from how players are deployed, 5c checks whether it holds for players who changed teams.
+
+#### 5c. Do players' stats change more after a team change?
+
+5b showed that most stats are very stable from season to season, likely because
+coaches deploy the same players the same way. If that's right, a player who moves
+to a new team, and so gets a new coach, linemates and role, should see his stats
+change more. This compares how much each stat changed between seasons t-2 and t-1
+(2022-23 to 2023-24 for the 2024-25 targets) for players who moved between those
+two seasons versus those who stayed. All of these seasons come before the target
+season, so nothing here uses future information.
+
+The team in each prior season comes from the wide dataset. Arizona is recoded to
+Utah so the 2024 relocation isn't counted as a move.
+
+```{r stability-by-move}
+# Team in each prior season (from the wide build); ARI -> UTA so relocation isn't a move
+team_hist <- read_csv(here("data/processed/model_data_wide.csv"), show_col_types = FALSE) |>
+  transmute(playerId,
+            target_season = if_else(target_season == 2024, "2024-25", "2025-26"),
+                        across(c(team_1, team_2, team_3), ~ if_else(.x == "ARI", "UTA", .x)))
+
+train_mv <- train |>
+  left_join(team_hist, by = c("playerId", "target_season")) |>
+  mutate(moved_t2_t1 = if_else(team_1 != team_2, "moved", "stayed"),   # e.g. 2022-23 -> 2023-24
+         moved_t3_t2 = if_else(team_2 != team_3, "moved", "stayed"))   # e.g. 2021-22 -> 2022-23
+
+stopifnot(!anyNA(train_mv$moved_t2_t1))
+count(train_mv, moved_t2_t1)   # how many players moved between t-2 and t-1
+
+# Stability of each stat from t-2 to t-1, movers vs. stayers
+map_dfr(c("gs", lag_stats), function(s) {
+  train_mv |>
+    mutate(x1 = .data[[paste0(s, "_lag1")]], x2 = .data[[paste0(s, "_lag2")]]) |>
+    group_by(moved_t2_t1) |>
+    summarise(stat = s,
+              r = cor(x1, x2),               # season-to-season correlation
+              sd_change = sd(x1 - x2),       # how much the stat changes between seasons
+              .groups = "drop")
+}) |>
+  pivot_wider(names_from = moved_t2_t1, values_from = c(r, sd_change)) |>
+  mutate(sd_ratio = sd_change_moved / sd_change_stayed) |>   # > 1: stat changes more for movers
+  arrange(desc(sd_ratio)) |>
+  kable(digits = 3)
+```
+
+
+***INTERPRETATION***
+Stats split into two groups. Deployment and on-ice context stats change about 1.45–1.6 times as much between seasons for players who moved teams (zone starts, ice time, power-play and penalty-kill share, and the on-ice shares Corsi%, Fenwick% and xG%), and their season-to-season correlations drop sharply (e.g. Corsi% 0.62 vs. 0.87). These depend on coaching decisions and teammates, so a new team resets them. Individual production rates (shots, xG, goals, assists, faceoffs) change no more for movers than for stayers; they travel with the player. Game Score, which mixes both, is moderately less consistent for movers (r = 0.69 vs. 0.87). Ratios below 1 for scoring stats may partly reflect movers’ lower production levels, since the change measure isn’t scale-free. For modelling, this suggests that context-dependent predictors from a player’s old team are a weaker guide after a move, which can be tested with an interaction between team change and on-ice shot share.
+
+#### 6. Aging curve
+
+Change in Game Score from last season against age, with a loess smooth
+(Week 07 uses loess smooths on residual plots).
+
+```{r plot-aging-curve}
+ggplot(train, aes(x = age, y = gs_gp - gs_lag1)) +
+  geom_point(alpha = 0.4) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_smooth(method = "loess", formula = y ~ x, se = TRUE) +
+  labs(title = "Change in Game Score per game vs. age",
+       subtitle = "Target season minus season t-1. Dashed: no change.",
+       x = "Age on October 1 of the target season (years)",
+       y = "Change in Game Score per game") +
+  theme_minimal()
+```
+
+**My interpretation:**
+
+*Analysis:* On average, players hold steady or improve slightly until about age 24–25,
+then decline gradually: about −0.04 Game Score per game in the early 30s and about
+−0.12 by age 39. The scatter (about −0.5 to +0.55 at most ages) is far larger than
+the trend.
+
+*What it means:* This makes sense: development ends in the mid-20s and is followed
+by gradual decline. The early peak fits a sample of established NHL players who are
+already near their best. The oldest players are survivors, good enough to still be
+playing, so the true decline for an average player is likely steeper than shown.
+Age explains only a small part of any one player's change.
+
+*Modelling checks:*
+- Test whether age² is needed: compare age alone with age + age² using a 1-df
+  partial F-test, since the curve looks close to linear.
+- Uncertainty is widest under 24 and over 36; watch for high-leverage young and
+  old players in the influence analysis.
+- Note survivorship bias among older players as a limitation.
+
+### B6. Potential issues
+
+#### Skew and unequal spread
+
+**My interpretation:**
+
+*Analysis:* Game Score per game is right-skewed (mean 0.516 vs. median 0.441, max 1.71).
+Forwards spread wider than defencemen (SD 0.34 vs. 0.28), and the scatter against last
+season widens as past Game Score increases.
+
+*What it means:* Offence is concentrated in a few top players (first power-play unit,
+top lines), mostly forwards, so a long right tail is expected. Larger misses for high
+scorers make sense, since their output depends more on role and luck.
+
+*Modelling checks:*
+- Residuals vs. fitted plot for a funnel shape (constant variance).
+- Normal Q-Q plot for the right tail (normality).
+- If needed: weighted least squares (weights = games played) or a transformation.
+
+#### Collinearity among predictors
+
+**My interpretation:**
+
+*Analysis:* Several predictors are near-duplicates: Corsi% and Fenwick% (r = 0.99), xG%
+with both (0.94–0.95), goals with xG (0.91) and shots (0.84). Deployment stats move
+together (zone starts with on-ice shares 0.80–0.83; penalty-kill share −0.81 with zone
+starts). Each stat is also highly correlated with itself across seasons (up to 0.93).
+
+*What it means:* Some measures are built from the same events (Fenwick is Corsi without
+blocked shots), and coaches deploy offensive and defensive players in consistent ways,
+so overlap is expected.
+
+*Modelling checks:*
+- VIF / GVIF for each group in the selected model (above 5 is a concern).
+- Keep one measure per near-duplicate family.
+- Consider a single weighted average per stat instead of three separate seasons (Step 7).
+
+#### Repeated players
+
+**My interpretation:**
+
+*Analysis:* 364 of 476 players appear in both target seasons. Training (2024-25 targets)
+contains each player once, so many 2025-26 test players were also seen in training.
+
+*What it means:* A linear model has no player-specific terms, so it can't memorise
+individuals; any advantage on seen players would come from them being a different
+kind of player, not from the model knowing them.
+
+*Modelling checks:*
+- In the holdout test, compare prediction errors for test players who appeared in
+  training vs. those who didn't, and test whether the difference is significant.
+- Keep model selection on training rows only, where each player appears once.
+
+#### Sample selection
+
+**My interpretation:**
+
+*Analysis:* Players need 40+ games in the target season and 20+ in each of the three
+prior seasons, so the sample is regular NHL players with four consecutive seasons.
+
+*What it means:* Rookies, fringe players and players with long injuries are excluded,
+and older players are survivors. Average Game Score fell from last season (0.562) to
+this season (0.516), partly because players qualify after good prior seasons.
+
+*Modelling checks:*
+- Describe the results as applying to established NHL regulars.
+- Expect the age decline to be understated (survivorship).
+- Note as a limitation; projections for young or fringe players are outside the data.
+
+#### Negative Game Scores
+
+**My interpretation:**
+
+*Analysis:* A few players have slightly negative Game Score per game (minimum −0.064
+in the target season, −0.035 last season).
+
+*What it means:* Game Score subtracts for penalties taken and goals against, so a
+low-usage player with poor on-ice results can fall below zero. These are real values,
+not errors.
+
+*Modelling checks:*
+- A log or Box-Cox transformation needs a positive response, so shift it first
+  (e.g. Game Score + 0.1) and explain the shift, or show no transformation is needed.
+- No change to the data; keep the negative values.
+
+## Step 0: Naive benchmark
+
+"Same as last season" predicts each player's Game Score per game to equal his
+value in season t-1. No model is fitted. It is the benchmark any model should
+beat. RMSE (root mean squared error) is in Game Score per game units.
+
+```{r step0-naive}
+naive_err <- train$gs_gp - train$gs_lag1
+
+tibble(benchmark  = "same as last season",
+       RMSE       = sqrt(mean(naive_err^2)),
+       mean_error = mean(naive_err)) |>   # > 0: players scored more than last season on average
+  kable(digits = 4)
+```
+**My interpretation:**
+
+*Analysis:* Predicting "same as last season" misses by 0.181 Game Score per game on
+average (RMSE), and over-predicts by 0.046.
+
+*What it means:* Makes sense: players declined on average (regression to the mean,
+aging, and selection on good prior seasons), so carrying last season forward is
+biased upward.
+
+*Modelling checks:* 0.181 is the bar every model must beat, here and on the holdout.
+
+
+## Step 1: Game Score benchmark regression
+
+Regress this season on last season's Game Score only. Game Score is **not** a candidate in the selection below;
+`m0` is kept as a second benchmark, to compare the stats-based models against.
+If the slope is below 1, the model shrinks predictions toward the average
+(regression to the mean).
+
+```{r step1-simple}
+m0 <- lm(gs_gp ~ gs_lag1, data = train)
+summary(m0)
+confint(m0)   # 95% CIs: does the slope's interval include 1?
+
+log_model("m0", m0, step = "1 benchmark", note = "Game Score benchmark: last season only")
+```
+
+**My interpretation:**
+
+*Analysis:* Slope 0.82 (95% CI 0.78 to 0.87), intercept 0.054, R² = 0.754, residual
+SE 0.164. The slope's interval excludes 1.
+
+*What it means:* Regression to the mean is statistically clear: a player 0.10 above
+average last season is expected to be about 0.08 above average this season. Last
+season alone explains three-quarters of the variation and cuts the typical miss by
+about 9% vs. the naive benchmark.
+
+*Modelling checks:* This is the second benchmark (leave-one-out RMSE 0.165). The
+component models should beat it to justify their extra complexity.
+
+## Step 2: Initial model
+
+### Model specification
+
+The initial multiple linear regression includes every candidate group. For
+player *i*, with each stat *s* entering through its three seasons:
+
+$$
+\text{GS}_{i} = \beta_0
++ \sum_{s=1}^{16} \sum_{k=1}^{3} \beta_{s,k}\, x_{s,i,t-k}
++ \gamma_1\,\text{age}_i + \gamma_2\,\text{age}_i^2
++ \sum_{j} \delta_j\, D_{j,i}
++ \varepsilon_i,
+\qquad \varepsilon_i \stackrel{\text{iid}}{\sim} N(0, \sigma^2)
+$$
+
+where $\text{GS}_i$ is Game Score per game in the target season (`gs_gp`),
+$x_{s,i,t-k}$ is stat *s* (e.g. goals per game) in season *t − k*, and the
+$D_{j,i}$ are 0/1 dummy variables for the factors `position`, `shoots`,
+`team_tier` and `changed_team`, each coded against its reference group (Week 04).
+`pos_group` is left out of the full model because it is `position` with levels
+merged; including both would make one dummy an exact combination of others.
+Each stat block $\{\beta_{s,1}, \beta_{s,2}, \beta_{s,3}\}$ is tested as a unit.
+
+**MLR assumptions**:
+
+1. **Linearity:** the mean of `gs_gp` is a linear function of the predictors.
+2. **Independence:** the errors are independent. In the training rows each player
+   appears once (one target season), which supports this.
+3. **Constant variance:** the errors have the same variance $\sigma^2$ at every
+   combination of predictor values.
+4. **Normality:** the errors are normal, needed for exact t- and F-tests in small
+   samples.
+5. **Predictors:** treated as fixed, measured without error, and not exactly
+   linearly dependent.
+
+These are checked with residual diagnostics in a later pass
+
+### Fit the intercept-only and full models
+
+The intercept-only model is the starting point for forward selection. The full
+model shows how much all the candidates explain together; the overall F-test
+compares the two (Week 03, "Overall F-Test").
+
+```{r step2-full}
+full_terms <- setdiff(cands, "pos_group")   # pos_group is nested in position
+
+m_null <- lm(gs_gp ~ 1, data = train)
+m_full <- lm(make_formula("gs_gp", full_terms), data = train)
+
+log_model("m_null", m_null, step = "2 initial", note = "intercept only (start of selection)")
+log_model("m_full", m_full, step = "2 initial", parent = "m_null",
+          note = "all 21 candidate groups (position, not pos_group)")
+
+anova(m_null, m_full)   # overall F-test: do the candidates explain anything at all?
+```
+
+**My interpretation:**
+
+*Analysis:* All 21 candidate groups together (57 slope coefficients) are highly
+significant (F = 28.8 on 57 and 361 df, p < 0.001).
+
+*What it means:* At least some predictors are related to next season's Game Score,
+as expected. The test doesn't say which, and 57 coefficients for 419 players is a
+lot.
+
+*Modelling checks:* Selection is needed to find which groups matter (Steps 3–5).
+
+```{r step2-model-table}
+model_table() |>
+  kable(digits = 4)
+```
+
+What to look for:
+
+- Adjusted R², AIC and BIC of the full model against the Game Score benchmark `m0`.
+- `loo_rmse` is leave-one-out prediction error, comparable to the Step 0 RMSE; a large gap between it and `sigma` would suggest overfitting.
+
+**My interpretation:**
+
+*Analysis:* The full model reaches adjusted R² 0.791 vs. 0.753 for the Game Score
+benchmark, but its leave-one-out RMSE (0.164) is no better than the benchmark's
+(0.165), and its BIC is much worse (−101.8 vs. −309.0).
+
+*What it means:* The extra coefficients fit noise in the training data rather than
+patterns that carry over to new players: the model is overfitting
+
+*Modelling checks:* Use leave-one-out RMSE and BIC alongside adjusted R² when
+comparing models; aim for a smaller model that beats 0.165.
+
+## Step 3: Screen candidates
+
+`screen_candidates()` adds each candidate group to the intercept-only model **on
+its own** and reports the partial F-test, the change in adjusted R², and the change in BIC and PRESS. It does not choose anything. Each
+stat block has 3 df; `age + I(age^2)` has 2; each factor has its number of levels
+minus 1.
+
+```{r step3-candidates}
+screen_candidates(train, "gs_gp", character(0), cands) |>
+  mutate(group = group_of(term), .before = 1) |>
+  select(-term) |>
+  kable(digits = 4)
+```
+
+**My interpretation:**
+
+*Analysis:* On its own, primary assists explains the most (adjusted R² 0.63), then
+shots (0.63), Corsi% and Fenwick% (both 0.56), goals (0.55) and power-play share
+(0.52). Handedness adds nothing (p = 0.65). Age alone barely helps (p = 0.018, and
+BIC gets worse), as do faceoffs.  
+
+*What it means:* Makes sense: playmaking and shot volume are the core of Game Score,
+and handedness has no reason to matter. Age's weak solo showing fits the aging plot:
+its effect is small compared with differences in ability.  
+
+*Modelling checks:* Each row is one group alone, so overlapping groups (Corsi% vs.
+Fenwick%, goals vs. shots vs. xG) all look strong here but won't all survive
+together. Age may matter once ability is controlled for; selection will show this.
+
+## Step 4: Forward selection
+
+Each round, `forward_select()` tries every remaining group added to the current
+model and keeps the best one, if it passes the rule; it stops when nothing passes.
+Selection starts from the intercept-only model. Four rules, from most to least
+lenient:
+
+- **Adjusted R²** (main model): add the group that raises adjusted R² most, if it raises it at all.
+- **F, α = 0.20**: add the group with the smallest partial F-test p-value, if p < 0.20.
+- **AIC**: add the group that lowers AIC most, if it lowers it at all.
+- **BIC**: add the group that lowers BIC most, if it lowers it by at least 2.
+
+```{r step4-forward}
+sel_adj <- forward_select(train, "gs_gp", character(0), cands, criterion = "adj_r2", min_gain = 0)  # main model
+sel_F20 <- forward_select(train, "gs_gp", character(0), cands, criterion = "F", alpha = 0.20)
+sel_AIC <- forward_select(train, "gs_gp", character(0), cands, criterion = "AIC", min_gain = 0)
+sel_BIC <- forward_select(train, "gs_gp", character(0), cands, criterion = "BIC", min_gain = 2)
+
+log_model("main_adjr2", sel_adj$model, step = "4 main effects", parent = "m_null",
+          note = "forward, adjusted R2 (main model)")
+log_model("sel_F20", sel_F20$model, step = "4 main effects", parent = "m_null",
+          note = "forward partial F, alpha 0.20")
+log_model("sel_AIC", sel_AIC$model, step = "4 main effects", parent = "m_null",
+          note = "forward AIC")
+log_model("sel_BIC", sel_BIC$model, step = "4 main effects", parent = "m_null",
+          note = "forward BIC, min gain 2")
+```
+
+
+### The four selection paths
+
+```{r step4-paths}
+bind_rows(`adjusted R2`  = sel_adj$path,
+          `F, alpha 0.20` = sel_F20$path,
+          AIC            = sel_AIC$path,
+          `BIC, gain 2`  = sel_BIC$path,
+          .id = "rule") |>
+  mutate(added = if_else(added == "(base)", "(intercept only)", group_of(added))) |>
+  select(rule, step, added, df, F, p_value, adj_r2, AIC, BIC) |>
+  kable(digits = 4)
+```
+
+**My interpretation:**
+
+*Analysis:* Every rule adds the same six groups first: primary assists, shots,
+Corsi%, team change, team tier, age. Then they diverge: BIC stops at 6 groups
+(15 coefficients, adjusted R² 0.768), AIC at 12 (31, 0.793), F at α = 0.20 at 13
+(34, 0.794), and adjusted R² at 16 (45, 0.796). Later additions bring small gains,
+often with p > 0.10.
+
+*What it means:* The first six are the most reliable predictors. Age enters 6th
+despite its weak solo showing: once ability is in the mode from previous predictors, aging explains part of what's left. Team change and tier entering early confirm team context matters
+beyond a player's own stats.
+
+*Modelling checks:* Leave-one-out RMSE is best for AIC (0.157) and worse for the
+largest model (0.160), so the most lenient rule overfits. Prefer the AIC or
+F-test model as the main model.
+
+```{r step4-terms-compare}
+# Which groups each rule selected, and how many coefficients each model has
+sels <- list(`adjusted R2` = sel_adj, `F, alpha 0.20` = sel_F20, AIC = sel_AIC, BIC = sel_BIC)
+
+tibble(group = names(cands)) |>
+  bind_cols(map_dfc(sels, ~ if_else(cands %in% .x$terms, "yes", ""))) |>
+  filter(if_any(-group, ~ .x == "yes")) |>
+  bind_rows(tibble(group = "coefficients (incl. intercept)",
+                   !!!map(sels, ~ as.character(length(coef(.x$model)))))) |>
+  kable()
+```
+
+### Categorical predictors: reference groups and dummy coding
+
+R codes a factor with *k* levels as *k* − 1 indicator (dummy) variables; the
+reference group has all indicators equal to 0, and each coefficient is the
+difference from the reference, holding the other predictors fixed (Week 04).
+
+```{r step4-dummy-table}
+entered_cats <- intersect(sel_adj$terms, cat_vars)   # factors in the main model (empty if none)
+
+tibble(factor    = entered_cats,
+       reference = map_chr(entered_cats, ~ levels(train[[.x]])[1]),
+       dummies   = map_chr(entered_cats, ~ paste0(.x, levels(train[[.x]])[-1], collapse = ", "))) |>
+  kable()
+```
+
+**My interpretation:**
+
+*Analysis:* Two factors are in the main model: changed_team (1 dummy, reference: No)
+and team_tier (2 dummies, reference: Top).
+
+*What it means:* Each coefficient is the difference from the reference group, holding
+everything else fixed: e.g. changed_teamYes = movers vs. stayers.
+
+*Modelling checks:* None; coding is as intended.
+
+```{r step4-dummy-coding}
+map(set_names(entered_cats), ~ contrasts(train[[.x]]))
+```
+
+**My interpretation:**
+
+*Analysis:* Reference levels (No, Top) are rows of zeros; each other level has a single 1.
+
+*What it means:* Standard indicator coding, so the coefficients read as group differences.
+
+*Modelling checks:* None.
+
+### Position: four levels or two? (collapsing levels)
+
+`pos_group` merges Centre, Left wing and Right wing into Forward, so the
+`pos_group` model is nested in the `position` model. A partial F-test asks whether
+the three forward positions need separate means (Week 04, comparing nested
+models with categorical predictors). Both models include all other groups in the
+main model.
+
+```{r step4-position-vs-group}
+others_pos <- setdiff(sel_adj$terms, c("position", "pos_group"))
+
+m_pos_group <- lm(make_formula("gs_gp", c(others_pos, "pos_group")), data = train)  # 2 levels
+m_position  <- lm(make_formula("gs_gp", c(others_pos, "position")),  data = train)  # 4 levels
+
+anova(m_pos_group, m_position)   # H0: Centre, Left wing and Right wing have the same mean
+```
+
+**My interpretation:**
+
+*Analysis:* Splitting forwards into centre, left wing and right wing adds nothing
+(F = 0.41 on 2 df, p = 0.66).
+
+*What it means:* Makes sense: forward positions play similar offensive roles; the real difference is forward vs. defence.  Additionally, labelling of different forward roles is imperfect, players are commonly shifted around on different teams or years, and labelling is often very slow if ever to change from the labellings players are given as prospects.  
+
+*Modelling checks:* Use pos_group (2 levels) instead of position.
+
+### Team tier: factor or equal-step score?
+
+As a factor, `team_tier` estimates a separate effect for Middle and for Bottom
+(2 df). As a score (`as.numeric`: Top = 1, Middle = 2, Bottom = 3), it forces the
+Top→Middle and Middle→Bottom steps to be equal (1 df). The score model is nested in
+the factor model, so a partial F-test checks whether the equal-step restriction is
+too strong (Week 04, "the mistake: treating E as numeric"; Week 06, "ordinal models
+are nested in nominal models").
+
+```{r step4-tier-factor-vs-score}
+train <- train |> mutate(tier_score = as.numeric(team_tier))   # Top = 1, Middle = 2, Bottom = 3
+
+others_tier <- setdiff(sel_adj$terms, "team_tier")
+
+m_tier_score  <- lm(make_formula("gs_gp", c(others_tier, "tier_score")), data = train)
+m_tier_factor <- lm(make_formula("gs_gp", c(others_tier, "team_tier")),  data = train)
+
+anova(m_tier_score, m_tier_factor)   # H0: the two tier steps are equal
+
+# The factor model's two tier coefficients (differences from Top)
+tidy(m_tier_factor, conf.int = TRUE) |>
+  filter(grepl("team_tier", term)) |>
+  kable(digits = 4)
+```
+**My interpretation:**
+
+*Analysis:* Equal steps between tiers are rejected (F = 8.18, p = 0.004). Middle vs.
+Top: +0.019 (p = 0.31); Bottom vs. Top: −0.055 (95% CI −0.095 to −0.016).
+
+*What it means:* Only playing for a bottom-tier team matters: fewer scoring chances
+and weaker linemates. Top and middle teams don't differ.
+
+*Modelling checks:* Keep tier as a factor. Possible simplification to test: a single
+bottom-vs.-rest dummy (1 df), nested in the factor.
+
+## Step 5: Backward check on the main model
+
+Three checks on `main_adjr2`: does each group still earn its place given the
+others, how much do the predictors overlap, and how does the first group's
+coefficients change as the model grows.
+
+### Drop each group in turn
+
+`prune_terms()` removes each group from the main model one at a time and reports
+the partial F-test for that group given all the others (Week 04).
+
+```{r step5-prune}
+prune_terms(train, "gs_gp", sel_adj$terms) |>
+  mutate(group = group_of(term), .before = 1) |>
+  select(-term) |>
+  kable(digits = 4)
+```
+
+**My interpretation:**
+
+*Analysis:* Given all other groups, Corsi%, age, team change, tier, both assist types,
+xG%, power-play share and penalties still matter (p < 0.05). Shots (p = 0.47), blocks,
+goals, ice time, xG, faceoffs and zone starts don't (p > 0.10). BIC would also drop
+primary assists despite p = 0.007.
+
+*What it means:* Overlapping stats take over each other's information: shots entered
+second but is redundant once goals, xG and assists are in.
+
+*Modelling checks:* Drop the redundant groups in the second pass; use BIC and
+leave-one-out RMSE to settle borderline ones like primary assists.
+
+### Variance inflation factors: one per group
+
+For a group of columns (a stat's three seasons, or a factor's dummies), the
+generalised VIF (GVIF) measures how much the group as a whole overlaps with the
+rest of the model. It is computed from the correlation matrix *R* of the model's
+columns: GVIF = det(R₁₁) · det(R₂₂) / det(R), where R₁₁ is the block for the
+group and R₂₂ the block for everything else. This is what `car::vif()` reports
+for a factor; here it is applied to each stat block.
+
+```{r step5-vif-groups}
+# Generalised VIF for each group (term string) in a model
+group_gvif <- function(m, terms) {
+  X   <- model.matrix(m)
+  asg <- attr(X, "assign")[-1]                       # which term label each column belongs to
+  R   <- cor(X[, -1, drop = FALSE])                  # correlations among predictor columns
+  tl  <- attr(terms(m), "term.labels")
+
+  map_dfr(terms, function(term) {
+    labels <- trimws(strsplit(term, "+", fixed = TRUE)[[1]])   # "a + b" -> c("a", "b")
+    cols   <- which(tl[asg] %in% labels)
+    rest   <- if (length(cols) == ncol(R)) 1 else det(R[-cols, -cols, drop = FALSE])
+    gvif   <- det(R[cols, cols, drop = FALSE]) * rest / det(R)
+    tibble(group = group_of(term), Df = length(cols), GVIF = gvif,
+           adj_GVIF = gvif^(1 / (2 * length(cols))))
+  }) |>
+    mutate(adj_GVIF_squared = adj_GVIF^2,              # on the usual VIF scale
+           above_5 = if_else(adj_GVIF_squared > 5, "yes", "")) |>
+    arrange(desc(adj_GVIF_squared))
+}
+
+group_gvif(sel_adj$model, sel_adj$terms) |>
+  kable(digits = 3)
+```
+
+What to look for:
+
+- `adj_GVIF_squared` above 5 (or 10): a group whose information is largely shared with other groups in the model.
+- Because age and age² are one group here, their strong correlation with each other does not inflate this value.
+
+**My interpretation:**
+
+*Analysis:* Corsi% (adjusted VIF² 7.5), xG% (5.9) and xG (5.5) exceed 5. Team, age,
+penalty and faceoff groups are close to 1.
+
+*What it means:* The on-ice shares and xG share much of their information with other
+predictors; team and age carry separate information.  This makes sense as corsi and on ice xGoals measure similar things for play driving and on ice team success.
+
+*Modelling checks:* Keep one on-ice share (Corsi% is the strongest) and look into deciding between xG and goals to see if the saved predictors are worth it.
+
+### Variance inflation factors: one per column
+
+`car::vif()` treats each season column as its own term, so it also shows overlap
+**within** a block, e.g. goals in t-1 with goals in t-2.
+
+```{r step5-vif-columns}
+# car::vif() returns a vector when every term has 1 df, and a GVIF matrix otherwise
+vif_table <- function(m) {
+  v <- car::vif(m)
+  if (is.matrix(v)) {
+    out <- tibble(term = rownames(v), GVIF = v[, "GVIF"], Df = v[, "Df"],
+                  adj_GVIF = v[, "GVIF^(1/(2*Df))"])
+  } else {
+    out <- tibble(term = names(v), GVIF = unname(v), Df = 1, adj_GVIF = sqrt(unname(v)))
+  }
+  out |>
+    mutate(adj_GVIF_squared = adj_GVIF^2,
+           above_5 = if_else(adj_GVIF_squared > 5, "yes", "")) |>
+    arrange(desc(adj_GVIF_squared))
+}
+
+vif_table(sel_adj$model) |>
+  kable(digits = 3)
+```
+
+**My interpretation:**
+
+*Analysis:* Single seasons reach VIF 10–25 (e.g. xG t-1 and t-2 about 24). Age and
+age² are about 215.
+
+*What it means:* A stat's three seasons are nearly interchangeable, so single-season
+coefficients are imprecise even when the stat matters. Age vs. age² is just a variable and its own square.
+
+*Modelling checks:* Test a weighted average per stat (Step 7); centre age if age²
+stays.
+
+> **Multicollinearity: how to read the tables.** Multicollinearity is strong but not
+> exact linear dependence among predictors (Week 07). The VIF for a single column is
+> 1 / (1 − R²ⱼ), where R²ⱼ comes from regressing that column on all the others; it
+> says how many times larger the variance of its coefficient is than it would be
+> with no overlap. For a group with Df > 1 (a factor, a polynomial, or a stat's
+> three seasons) the generalised VIF (GVIF) plays the same role for the whole group.
+> Because GVIF grows with Df, compare GVIF^(1/(2·Df)) across groups: it is on the
+> standard-error scale, so squaring it puts it back on the usual VIF scale, where
+> values above 5–10 are a concern. High overlap inside a block (between seasons of
+> one stat) and high overlap between blocks are different problems: the first only
+> blurs how the weight is split across seasons; the second means two groups carry
+> the same information.
+
+### Coefficient path for the first group selected
+
+`coef_path()` shows one group's coefficients in every logged model that contains
+it. If they move a lot as other groups are added, some of what looked like this
+group's effect is shared with them.
+
+```{r step5-coef-path}
+first_group <- group_of(sel_adj$path$added[2])   # first group to enter the main model
+first_group
+
+# Regular expression for that group's coefficient names
+first_pattern <- if (first_group %in% lag_stats) {
+  paste0("^", first_group, "_lag[123]$")
+} else if (first_group == "age") {
+  "age"                                          # matches age and I(age^2)
+} else {
+  paste0("^", first_group)                       # a factor's dummies
+}
+
+coef_path(first_pattern) |>
+  kable(digits = 4)
+```
+
+**My interpretation:**
+
+*Analysis:* In the small BIC model, all three seasons of primary assists are
+significant, with shrinking weights (0.46, 0.34, 0.26). In the larger models each
+falls to about 0.2, with confidence intervals crossing zero.
+
+*What it means:* The effect hasn't disappeared; it's being shared with overlapping
+predictors (secondary assists, goals, on-ice shares). The shrinking weights also show
+recent seasons matter most, consistent with the correlation plot.
+
+*Modelling checks:* Multicollinearity is costing precision. A smaller model, or one
+weighted average per stat (Step 7), should stabilise the coefficients.

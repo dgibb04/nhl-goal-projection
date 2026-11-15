@@ -1,14 +1,19 @@
 # =============================================================================
 # 03_select_features.R
-# Reduce the wide dataset to 31 well-defined columns for modelling.
+# Reduce the wide dataset to 79 well-defined columns for modelling.
 #
-# Input:  data/processed/model_data_wide.csv  (from 02_build_dataset.R)
-# Output: data/processed/model_data.csv       (31 columns, ~840 rows)
+# Input:  data/processed/model_data_wide.csv   (from 02_build_dataset.R)
+# Output: data/processed/model_data.csv        (79 columns, ~840 rows)
+#         data/processed/column_reference.csv  (one row per column: meaning, units)
 #
 # Design decisions:
 #   - Game Score lags kept separate so the model estimates time-decay weights.
 #   - Other stats pooled across 3 seasons as GP-weighted averages to reduce
 #     noise and avoid multicollinearity between lag1/lag2/lag3 of each stat.
+#   - The same stats also kept season by season (<stat>_lag1..3), so a stat
+#     can enter the model as one block of its three seasons. Secondary assists
+#     and net faceoffs are added here as the parts of Game Score not otherwise
+#     covered (their pooled versions are not used).
 #   - On-ice shares rebuilt from raw counts (not MoneyPuck's rounded %).
 #   - Deployment shares weighted by total ice time across the 3 seasons.
 # =============================================================================
@@ -98,6 +103,54 @@ model_data <- model_data |>
   )
 
 # -----------------------------------------------------------------------------
+# 2b. Per-season rates for each stat: <stat>_lag1, _lag2, _lag3 = seasons t-1, t-2, t-3
+#     Used when a stat enters the model as a block of its three seasons.
+#     Same definitions as the pooled versions, computed one season at a time.
+#     Adds secondary assists (a2) and net faceoffs (won - lost), the two parts of
+#     Game Score not otherwise covered.
+# -----------------------------------------------------------------------------
+season_rates <- function(df, k) {
+  v <- function(x) df[[paste0(x, "_", k)]]   # raw column for season t-k
+
+  cf <- v("OnIce_F_shotsOnGoal") + v("OnIce_F_missedShots") + v("OnIce_F_blockedShotAttempts")
+  ca <- v("OnIce_A_shotsOnGoal") + v("OnIce_A_missedShots") + v("OnIce_A_blockedShotAttempts")
+  ff <- v("OnIce_F_shotsOnGoal") + v("OnIce_F_missedShots")
+  fa <- v("OnIce_A_shotsOnGoal") + v("OnIce_A_missedShots")
+  oz <- v("I_F_oZoneShiftStarts")
+  dz <- v("I_F_dZoneShiftStarts")
+
+  tibble(
+    toi            = v("icetime") / 60 / v("gp"),                      # minutes per game
+    goals          = v("I_F_goals") / v("gp"),
+    xg             = v("I_F_xGoals") / v("gp"),
+    shots          = v("I_F_shotsOnGoal") / v("gp"),
+    a1             = v("I_F_primaryAssists") / v("gp"),
+    a2             = v("I_F_secondaryAssists") / v("gp"),
+    blocks         = v("shotsBlockedByPlayer") / v("gp"),
+    net_pen        = (v("penaltiesDrawn") - v("penalties")) / v("gp"),
+    net_fo         = (v("faceoffsWon") - v("faceoffsLost")) / v("gp"),
+    oi_xg_pct      = v("OnIce_F_xGoals") / (v("OnIce_F_xGoals") + v("OnIce_A_xGoals")),
+    oi_corsi_pct   = cf / (cf + ca),
+    oi_fenwick_pct = ff / (ff + fa),
+    pp_share       = v("toi_5on4") / v("icetime"),
+    pk_share       = v("toi_4on5") / v("icetime"),
+    oz_start_pct   = oz / (oz + dz),
+    gp             = v("gp")                                           # games played
+  ) |>
+    rename_with(~ paste0(.x, "_lag", k))
+}
+
+lag_stats <- c("toi", "goals", "xg", "shots", "a1", "a2", "blocks", "net_pen", "net_fo",
+               "oi_xg_pct", "oi_corsi_pct", "oi_fenwick_pct", "pp_share", "pk_share",
+               "oz_start_pct", "gp")
+lag_cols  <- paste0(rep(lag_stats, each = 3), "_lag", 1:3)   # toi_lag1, toi_lag2, ...
+
+model_data <- bind_cols(model_data,
+                        season_rates(model_data, 1),
+                        season_rates(model_data, 2),
+                        season_rates(model_data, 3))
+
+# -----------------------------------------------------------------------------
 # 3. On-ice shares, rebuilt from raw counts (not MoneyPuck's rounded %)
 #    Sum season totals across 3 years THEN divide for GP-weighted shares.
 # -----------------------------------------------------------------------------
@@ -171,7 +224,7 @@ model_data <- model_data |>
   )
 
 # -----------------------------------------------------------------------------
-# 6. Select exactly 31 columns
+# 6. Select exactly 79 columns (31 core + 48 per-season stat lags)
 # -----------------------------------------------------------------------------
 model_data <- model_data |>
   select(
@@ -190,7 +243,9 @@ model_data <- model_data |>
     # Durability (1)
     gp_3yr,
     # Player / team (6)
-    age, position, pos_group, shoots, team_tier, changed_team
+    age, position, pos_group, shoots, team_tier, changed_team,
+    # Per-season stat lags: 16 stats x 3 seasons (48)
+    all_of(lag_cols)
   ) |>
   arrange(target_season, desc(gs_gp))
 
@@ -198,7 +253,10 @@ model_data <- model_data |>
 # 7. Validation checks
 # -----------------------------------------------------------------------------
 stopifnot(
-  ncol(model_data) == 31,
+  ncol(model_data) == 79,
+  # Every per-season share lies between 0 and 1
+  all(sapply(model_data[grep("_(pct|share)_lag[123]$", names(model_data))],
+             function(x) all(x >= 0 & x <= 1))),
   !any(is.na(model_data)),
   all(model_data$oi_xg_pct_3yr      >= 0 & model_data$oi_xg_pct_3yr      <= 1),
   all(model_data$oi_corsi_pct_3yr   >= 0 & model_data$oi_corsi_pct_3yr   <= 1),
@@ -216,9 +274,11 @@ check_pooled_bounds <- function(pooled, v1, v2, v3, label) {
   if (!ok) stop(label, " pooled value outside single-season min/max bounds")
 }
 
-wide_check <- read_csv("data/processed/model_data_wide.csv", show_col_types = FALSE) |>
-  semi_join(model_data |> mutate(target_season = as.numeric(as.character(target_season))),
-            by = c("playerId", "target_season"))
+# Wide rows in the same order as model_data ("2024-25" -> 2024 to match the wide file)
+wide_check <- model_data |>
+  transmute(playerId, target_season = as.numeric(substr(as.character(target_season), 1, 4))) |>
+  left_join(wide, by = c("playerId", "target_season"))
+stopifnot(nrow(wide_check) == nrow(model_data), !anyNA(wide_check$gp_1))
 
 check_pooled_bounds(model_data$goals_3yr,
   wide_check$I_F_goals_1/wide_check$gp_1,
@@ -242,6 +302,84 @@ check_pooled_bounds(model_data$toi_3yr,
   wide_check$icetime_3/60/wide_check$gp_3, "toi_3yr")
 
 message("All validation checks passed.")
+
+# -----------------------------------------------------------------------------
+# 7b. Column reference: name, group, source formula, type, meaning and units
+#     for every column, read by the notebooks for the variable table.
+# -----------------------------------------------------------------------------
+core_ref <- tribble(
+  ~name, ~group, ~formula_source, ~type, ~description, ~units,
+  "playerId", "id", "MoneyPuck playerId", "integer", "Unique player identifier", "",
+  "name", "id", "MoneyPuck name", "character", "Player full name", "",
+  "target_season", "id", "season label", "factor", "Target season (2024-25 or 2025-26)", "",
+  "team", "id", "MoneyPuck team (target season)", "character", "Player's team in the target season", "",
+  "team_lag1", "id", "MoneyPuck team (season t-1)", "character", "Player's team in the previous season", "",
+  "birthDate", "id", "allPlayersLookup.csv / manual", "date", "Date of birth", "",
+  "gp", "filter", "MoneyPuck games_played (target season)", "integer", "Games played in target season (filter only; never a predictor)", "games",
+  "gs_gp", "response", "gameScore / gp (target season)", "numeric", "Game Score per game in the target season", "Game Score per game",
+  "gs_lag1", "gs_history", "gameScore_1 / gp_1", "numeric", "Game Score per game in season t-1", "Game Score per game",
+  "gs_lag2", "gs_history", "gameScore_2 / gp_2", "numeric", "Game Score per game in season t-2", "Game Score per game",
+  "gs_lag3", "gs_history", "gameScore_3 / gp_3", "numeric", "Game Score per game in season t-3", "Game Score per game",
+  "toi_3yr", "pooled_rate", "sum(icetime) / 60 / sum(gp) over 3 seasons", "numeric", "Average TOI per game across 3 prior seasons", "minutes per game",
+  "goals_3yr", "pooled_rate", "sum(I_F_goals) / sum(gp) over 3 seasons", "numeric", "Goals per game (GP-weighted 3-year average)", "goals per game",
+  "xg_3yr", "pooled_rate", "sum(I_F_xGoals) / sum(gp) over 3 seasons", "numeric", "Expected goals per game (GP-weighted 3-year average)", "expected goals per game",
+  "shots_3yr", "pooled_rate", "sum(I_F_shotsOnGoal) / sum(gp) over 3 seasons", "numeric", "Shots on goal per game (GP-weighted 3-year average)", "shots per game",
+  "a1_3yr", "pooled_rate", "sum(I_F_primaryAssists) / sum(gp) over 3 seasons", "numeric", "Primary assists per game (GP-weighted 3-year average)", "assists per game",
+  "blocks_3yr", "pooled_rate", "sum(shotsBlockedByPlayer) / sum(gp) over 3 seasons", "numeric", "Blocked shots per game (GP-weighted 3-year average)", "blocks per game",
+  "net_pen_3yr", "pooled_rate", "sum(penaltiesDrawn - penalties) / sum(gp) over 3 seasons", "numeric", "Net penalties per game (drawn minus taken; positive = benefit)", "penalties per game",
+  "oi_xg_pct_3yr", "on_ice_share", "sum(OnIce_F_xGoals) / sum(OnIce_F + OnIce_A xGoals)", "numeric", "On-ice expected goals share (rebuilt from raw counts)", "proportion (0-1)",
+  "oi_corsi_pct_3yr", "on_ice_share", "Corsi for / (for + against); Corsi = SOG + missed + blocked", "numeric", "On-ice Corsi % (rebuilt from raw counts)", "proportion (0-1)",
+  "oi_fenwick_pct_3yr", "on_ice_share", "Fenwick for / (for + against); Fenwick = SOG + missed", "numeric", "On-ice Fenwick % (rebuilt from raw counts)", "proportion (0-1)",
+  "pp_share_3yr", "deployment", "sum(toi_5on4) / sum(toi_all) over 3 seasons", "numeric", "Power-play share of total ice time", "proportion of ice time",
+  "pk_share_3yr", "deployment", "sum(toi_4on5) / sum(toi_all) over 3 seasons", "numeric", "Penalty-kill share of total ice time", "proportion of ice time",
+  "oz_start_pct_3yr", "deployment", "sum(oZoneShiftStarts) / sum(oZone + dZoneShiftStarts)", "numeric", "Offensive zone start % (deployment measure)", "proportion of zone starts",
+  "gp_3yr", "durability", "gp_1 + gp_2 + gp_3", "integer", "Total games played across 3 prior seasons (max 246)", "games",
+  "age", "player", "days(target Oct 1 - birthDate) / 365.25", "numeric", "Age on October 1 of the target season", "years",
+  "position", "player", "position from season t-1", "factor", "Position: Centre / Left wing / Right wing / Defence", "category",
+  "pos_group", "player", "D -> Defence; else Forward", "factor", "Position group: Forward / Defence", "category",
+  "shoots", "player", "allPlayersLookup.csv shootsCatches", "factor", "Shooting hand: L / R", "category",
+  "team_tier", "team", "previous season standings tier", "factor", "Target-season team's tier from prior-season standings: Top (1-11) / Middle (12-22) / Bottom (23-32)", "category",
+  "changed_team", "team", "team != team_lag1", "factor", "Whether the player changed teams (Yes / No)", "category"
+)
+
+# One row per stat; expanded below to its three season columns
+lag_ref <- tribble(
+  ~stat, ~formula_source, ~description, ~units,
+  "toi", "icetime / 60 / gp", "Ice time per game", "minutes per game",
+  "goals", "I_F_goals / gp", "Goals per game", "goals per game",
+  "xg", "I_F_xGoals / gp", "Expected goals per game", "expected goals per game",
+  "shots", "I_F_shotsOnGoal / gp", "Shots on goal per game", "shots per game",
+  "a1", "I_F_primaryAssists / gp", "Primary assists per game", "assists per game",
+  "a2", "I_F_secondaryAssists / gp", "Secondary assists per game", "assists per game",
+  "blocks", "shotsBlockedByPlayer / gp", "Blocked shots per game", "blocks per game",
+  "net_pen", "(penaltiesDrawn - penalties) / gp", "Net penalties per game (drawn minus taken)", "penalties per game",
+  "net_fo", "(faceoffsWon - faceoffsLost) / gp", "Net faceoffs per game (won minus lost)", "faceoffs per game",
+  "oi_xg_pct", "OnIce_F_xGoals / (OnIce_F + OnIce_A xGoals)", "On-ice expected goals share", "proportion (0-1)",
+  "oi_corsi_pct", "Corsi for / (for + against)", "On-ice Corsi share", "proportion (0-1)",
+  "oi_fenwick_pct", "Fenwick for / (for + against)", "On-ice Fenwick share", "proportion (0-1)",
+  "pp_share", "toi_5on4 / icetime", "Power-play share of ice time", "proportion of ice time",
+  "pk_share", "toi_4on5 / icetime", "Penalty-kill share of ice time", "proportion of ice time",
+  "oz_start_pct", "oZoneShiftStarts / (oZone + dZoneShiftStarts)", "Offensive zone start share", "proportion of zone starts",
+  "gp", "games_played", "Games played", "games"
+)
+stopifnot(setequal(lag_ref$stat, lag_stats))   # every lagged stat is described
+
+# Expand to one row per season column (e.g. goals_lag1, goals_lag2, goals_lag3)
+lag_rows <- lag_ref |>
+  tidyr::crossing(k = 1:3) |>
+  mutate(name           = paste0(stat, "_lag", k),
+         group          = "season_lag",
+         formula_source = paste0(formula_source, ", season t-", k, " columns (_", k, ")"),
+         type           = "numeric",
+         description    = paste0(description, ", season t-", k)) |>
+  select(name, group, formula_source, type, description, units)
+
+column_reference <- bind_rows(core_ref, lag_rows) |>
+  slice(match(names(model_data), name))        # same order as model_data columns
+stopifnot(identical(column_reference$name, names(model_data)))
+
+write_csv(column_reference, "data/processed/column_reference.csv")
+
 
 # -----------------------------------------------------------------------------
 # 8. Save and summarise

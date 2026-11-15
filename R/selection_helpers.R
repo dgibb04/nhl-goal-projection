@@ -77,6 +77,7 @@ prune_terms <- function(data, response, terms) {
 # term, stopping when nothing passes the rule.
 #   criterion = "F"      add the term with the smallest partial F-test p-value,
 #                        if p < alpha (Week 4 partial F-test)
+#               "AIC"    add the term that lowers AIC most, if by >= min_gain
 #               "BIC"    add the term that lowers BIC most, if by >= min_gain
 #               "adj_r2" add the term that raises adjusted R2 most, if by >= min_gain
 #               "PRESS"  add the term that lowers leave-one-out error most
@@ -90,7 +91,7 @@ forward_select <- function(data, response, base_terms, candidates,
   cur_model <- lm(make_formula(response, current), data = data)
   path <- tibble(step = 0, added = "(base)", df = NA_real_, F = NA_real_,
                  p_value = NA_real_, adj_r2 = summary(cur_model)$adj.r.squared,
-                 BIC = BIC(cur_model))
+                 AIC = AIC(cur_model), BIC = BIC(cur_model))
 
   repeat {
     if (length(remaining) == 0) break
@@ -98,13 +99,16 @@ forward_select <- function(data, response, base_terms, candidates,
       m <- lm(make_formula(response, c(current, term)), data = data)
       a <- anova(cur_model, m)
       tibble(term = term, df = a$Df[2], F = a$F[2], p_value = a$`Pr(>F)`[2],
-             adj_r2 = summary(m)$adj.r.squared, BIC = BIC(m),
+             adj_r2 = summary(m)$adj.r.squared, AIC = AIC(m), BIC = BIC(m),
              PRESS = press(m))
     })
 
     if (criterion == "F") {
       best <- slice_min(trials, p_value, n = 1, with_ties = FALSE)
       if (best$p_value >= alpha) break
+    } else if (criterion == "AIC") {
+      best <- slice_min(trials, AIC, n = 1, with_ties = FALSE)
+      if (AIC(cur_model) - best$AIC < min_gain) break
     } else if (criterion == "BIC") {
       best <- slice_min(trials, BIC, n = 1, with_ties = FALSE)
       if (BIC(cur_model) - best$BIC < min_gain) break
@@ -121,7 +125,7 @@ forward_select <- function(data, response, base_terms, candidates,
     cur_model <- lm(make_formula(response, current), data = data)
     path <- add_row(path, step = nrow(path), added = best$term, df = best$df,
                     F = best$F, p_value = best$p_value,
-                    adj_r2 = best$adj_r2, BIC = best$BIC)
+                    adj_r2 = best$adj_r2, AIC = best$AIC, BIC = best$BIC)
   }
 
   list(terms = current, path = path, model = cur_model)

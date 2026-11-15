@@ -119,7 +119,10 @@ get_model <- function(name) {
 load_model_log <- function() {
   path <- file.path(log_dir, "model_log.csv")
   if (!file.exists(path)) return(invisible(NULL))
-  .model_log$table  <- read_csv(path, show_col_types = FALSE)
+  # Read logged_at as text, as log_model() writes it; otherwise readr parses it as a
+  # date-time and bind_rows() fails when the next model is logged
+  .model_log$table  <- read_csv(path, show_col_types = FALSE,
+                                col_types = cols(logged_at = col_character()))
   .model_log$models <- set_names(map(.model_log$table$name, get_model), .model_log$table$name)
   invisible(.model_log$table)
 }
