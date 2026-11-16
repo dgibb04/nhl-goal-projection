@@ -1,0 +1,263 @@
+---
+title: "NHL Game Score Projection: Robustness and Holdout"
+output: html_document
+---
+
+Pre-specification: `claude/holdout-plan.md` (written before any 2025-26 outcome was seen).
+Frozen model: `p2_extra`, fit on 2024-25 targets only (n = 419).
+
+```{r setup, message = FALSE}
+library(tidyverse); library(broom); library(here); library(knitr)
+source(here("R/selection_helpers.R"))
+source(here("R/model_log.R"))
+load_model_log()
+
+d <- read_csv(here("data/processed/model_data_p2_final.csv"), show_col_types = FALSE) |>
+  mutate(pos_group     = factor(pos_group, levels = c("Forward", "Defence")),
+         changed_team  = factor(changed_team, levels = c("No", "Yes")),
+         team_tier     = factor(team_tier, levels = c("Top", "Middle", "Bottom")),
+         target_season = factor(target_season, levels = c("2024-25", "2025-26")))
+
+current_terms <- readLines(here("output/specs/current_terms.txt"))
+train <- filter(d, target_season == "2024-25")
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+stopifnot(nrow(train) == 419, isTRUE(all.equal(coef(m_cur), coef(get_model("p2_extra")))))
+
+# Test rows: check every predictor is present. Outcomes are NOT looked at until Section 2.
+test_x <- filter(d, target_season == "2025-26") |> select(all_of(current_terms))
+stopifnot(nrow(test_x) == 421, !anyNA(test_x))
+rm(test_x)
+```
+
+## 1. Robustness check
+
+**Question:** Do the model's conclusions depend on the particular choices made during model
+building?
+
+**Why:** Several choices were close calls among near-equal alternatives: 6/3/1 lag weights (5/3/2 and
+3/2/1 were nearly tied), weighting by games played (a small gain), on-ice goal share (p = 0.011), linear age, and team points % rather than tier. If a nearby choice changed which predictors matter or the direction of their effects, the conclusions would be fragile.
+
+**Test:** Refit six nearby versions on the training rows, each changing one choice. Compare fit
+(adjusted R², BIC, LOO RMSE) and each shared coefficient's sign and significance.
+
+**What I'm looking for:** The same signs and significance for every shared term, and LOO RMSE within a few thousandths of the final model. This check is descriptive: it doesn't change the frozen model
+unless it exposes a coding error.
+
+```{r robustness-columns}
+# Weighted averages of the model's stats under other weightings
+stats_rb <- c("a1", "a2", "goals", "shots", "oi_corsi_pct", "oz_start_pct", "net_pen", "gf_pct")
+
+add_weighted <- function(df, w, suffix, by_gp = TRUE) {
+  g <- if (by_gp) df[c("gp_lag1", "gp_lag2", "gp_lag3")] else tibble(1, 1, 1, .name_repair = "minimal")
+  g1 <- g[[1]]; g2 <- g[[2]]; g3 <- g[[3]]
+  for (s in stats_rb) {
+    x <- df[paste0(s, "_lag", 1:3)]
+    df[[paste0(s, suffix)]] <- (w[1] * g1 * x[[1]] + w[2] * g2 * x[[2]] + w[3] * g3 * x[[3]]) /
+                               (w[1] * g1 + w[2] * g2 + w[3] * g3)
+  }
+  df
+}
+
+d <- d |>
+  add_weighted(c(6, 3, 1), "_wchk") |>                     # should reproduce the model's _wg columns
+  add_weighted(c(5, 3, 2), "_w532") |>
+  add_weighted(c(3, 2, 1), "_w321") |>
+  add_weighted(c(6, 3, 1), "_w631", by_gp = FALSE)
+stopifnot(all(map_lgl(stats_rb, ~ isTRUE(all.equal(d[[paste0(.x, "_wchk")]], d[[paste0(.x, "_wg")]])))))
+train <- filter(d, target_season == "2024-25")
+```
+
+```{r robustness}
+variants <- list(
+  `Final (6/3/1 x games played)` = current_terms,
+  `5/3/2 x games played`         = sub("_wg$", "_w532", current_terms),
+  `3/2/1 x games played`         = sub("_wg$", "_w321", current_terms),
+  `6/3/1, no games weighting`    = sub("_wg$", "_w631", current_terms),
+  `No on-ice goal share`         = setdiff(current_terms, "gf_pct_wg"),
+  `Quadratic age`                = c(setdiff(current_terms, "age"), "age + I(age^2)"),
+  `Team tier, not team points %` = c(setdiff(current_terms, "team_pt_pct"), "team_tier")
+)
+fits <- map(variants, ~ lm(make_formula("gs_gp", .x), data = train))
+
+# Fit
+imap_dfr(fits, function(m, name) {
+  tibble(variant = name, n_coef = length(coef(m)), adj_r2 = summary(m)$adj.r.squared,
+         BIC = BIC(m), loo_rmse = sqrt(mean(loo_resid(m)^2)))
+}) |>
+  kable(digits = 4)
+
+# Coefficients across versions (* = p < 0.05); weighting suffixes removed so terms line up
+imap_dfr(fits, function(m, name) {
+  tidy(m) |> mutate(variant = name, term = sub("_(wg|w532|w321|w631)$", "", term))
+}) |>
+  filter(term != "(Intercept)") |>
+  mutate(cell = sprintf("%.3f%s", estimate, if_else(p.value < 0.05, "*", ""))) |>
+  select(term, variant, cell) |>
+  pivot_wider(names_from = variant, values_from = cell) |>
+  kable()
+```
+
+**Result (1):** The conclusions don't depend on the modelling choices. Across all six alternative
+versions, every shared term keeps the same sign and stays significant at the 5% level. That includes
+the two least certain terms: on-ice goal share (−0.46 to −0.57) and position group (0.056 to 0.074).
+LOO RMSE ranges from __ to __, against 0.1512 for the final model. Two differences have clear
+explanations:
+
+- Without on-ice goal share, the Corsi % coefficient falls from 2.01 to 1.61: the luck correction
+  and on-ice shot share partly offset each other.
+- With team tier in place of team points %, middle-tier teams are no different from top-tier teams
+  (+0.011) and bottom-tier teams cost 0.070, the same pattern as Pass 1; team points % captures it
+  with one smooth term.
+
+Adding age² gives a squared term of essentially zero, confirming the linear age effect.
+
+**Decision:** The frozen model stands unchanged.
+
+## 2. Holdout: 2025-26 (scored once)
+
+**Question:** Does the frozen model predict a season it never saw better than the benchmarks?
+
+**Pre-specified (`claude/holdout-plan.md`):**
+
+- **Models,** all fit on 2024-25 rows only: the final model; "same as last season"; `m0`
+  (last season's Game Score regression); and `sel_AIC` (the Pass 1 model, descriptive).
+- **Metrics:** RMSE (primary), MAE, mean error, out-of-sample R². Paired t-tests on each player's
+  squared error, final model vs each other model.
+- **Success:** the final model's RMSE is below both benchmarks, and the paired test against `m0` is
+  significant at 5%.
+- **Breakdowns,** descriptive: movers vs stayers, players seen in training vs not, forwards vs
+  defence.
+
+```{r holdout}
+test <- filter(d, target_season == "2025-26")
+stopifnot(nrow(test) == 421)
+
+preds <- test |>
+  transmute(playerId, name, gs_gp, changed_team, pos_group,
+            seen        = playerId %in% train$playerId,
+            final       = predict(m_cur, newdata = test),
+            same_as_last = gs_lag1,
+            m0          = predict(get_model("m0"), newdata = test),
+            sel_AIC     = predict(get_model("sel_AIC"), newdata = test))
+stopifnot(!anyNA(preds))
+
+models <- c("final", "same_as_last", "m0", "sel_AIC")
+sst <- sum((preds$gs_gp - mean(preds$gs_gp))^2)
+
+# Overall accuracy
+map_dfr(models, function(mod) {
+  e <- preds$gs_gp - preds[[mod]]
+  tibble(model = mod, RMSE = sqrt(mean(e^2)), MAE = mean(abs(e)),
+         mean_error = mean(e), R2_out_of_sample = 1 - sum(e^2) / sst)
+}) |>
+  kable(digits = 4)
+
+c(train_loo_rmse = sqrt(mean(loo_resid(m_cur)^2)),
+  test_rmse      = sqrt(mean((preds$gs_gp - preds$final)^2)))
+
+# Paired tests: does the final model predict the same players better?
+sq <- function(mod) (preds$gs_gp - preds[[mod]])^2
+map_dfr(setdiff(models, "final"), function(mod) {
+  tt <- t.test(sq(mod), sq("final"), paired = TRUE)
+  tibble(vs = mod, mean_sq_error_diff = unname(tt$estimate),   # > 0: final model better
+         ci_low = tt$conf.int[1], ci_high = tt$conf.int[2], p_value = tt$p.value)
+}) |>
+  kable(digits = 5)
+
+# Breakdowns: final model vs m0
+breakdown <- function(df, g) {
+  df |>
+    group_by(group = as.character(.data[[g]])) |>
+    summarise(n = n(),
+              rmse_final = sqrt(mean((gs_gp - final)^2)), bias_final = mean(gs_gp - final),
+              rmse_m0    = sqrt(mean((gs_gp - m0)^2)),    bias_m0    = mean(gs_gp - m0),
+              .groups = "drop") |>
+    mutate(grouping = g, .before = 1)
+}
+bind_rows(breakdown(preds, "changed_team"), breakdown(preds, "seen"),
+          breakdown(preds, "pos_group")) |>
+  kable(digits = 4)
+```
+
+**Result (2):** The frozen model meets the pre-specified criterion. On the 421 players of 2025-26,
+its RMSE is 0.1601, below "same as last season" (0.1700) and the last-season Game Score regression
+`m0` (0.1696), and the paired test against `m0` is significant (mean squared-error reduction 0.0032,
+95% CI 0.0004 to 0.0059, p = 0.025). Against "same as last season" the reduction is similar but
+not significant (p = 0.086). The final model also clearly beats the Pass 1 model (0.1679, p = 0.004).
+It explains 77% of the variation in a season it never saw (out-of-sample R² 0.767, vs 0.738 for
+`m0`). Test RMSE is close to the training LOO estimate (0.1601 vs 0.1512), so overfitting is small;
+part of the gap reflects slightly higher scoring in 2025-26 (mean error +0.013).
+
+**Breakdowns:**
+
+- **Movers vs stayers:** the model predicts movers at least as well as stayers (RMSE 0.156 vs
+  0.161) and improves on `m0` more for movers (0.156 vs 0.167).
+- **Seen vs unseen players:** players also in the training data are not predicted better (0.161)
+  than the 57 new players (0.157), confirming the model doesn't rely on knowing individuals. For new
+  players, though, it is no better than `m0` (0.157 vs 0.155), and both under-predict them by about
+  0.03.
+- **Position:** forwards are slightly under-predicted (+0.023); defencemen are on target (−0.008).
+
+**Meaning:** Past component stats, team context, age and a luck correction predict next season's
+Game Score about 6% more accurately than last season's Game Score alone, and the gain holds on a
+season that played no part in building the model. The Pass 2 changes improved real forecasts, not
+just the training fit. The model is as reliable for players who changed teams as for those who
+didn't. Its main gap is newly qualified players, probably younger and still improving, whom it
+under-predicts. That matches the earlier finding that the sample has too few young players to
+capture the early-career rise.
+
+
+## 3. Final refit on all rows
+
+**Purpose:** The holdout confirmed the model, so it is refit on both seasons (840 rows) to give the
+most precise estimates for reporting. Many players appear in both seasons, so their two rows aren't
+independent. Standard errors are therefore clustered by player; ordinary ones would be too small.
+No terms are changed: the model stays frozen.
+
+```{r final-refit}
+m_all <- lm(make_formula("gs_gp", current_terms), data = d)
+vc_cl <- sandwich::vcovCL(m_all, cluster = ~ playerId)
+ct    <- lmtest::coeftest(m_all, vcov = vc_cl)
+ci    <- lmtest::coefci(m_all, vcov = vc_cl)
+
+tibble(term       = names(coef(m_all)),
+       est_train  = coef(m_cur),                    # 2024-25 only
+       est_all    = coef(m_all),                    # both seasons
+       se_ols     = summary(m_all)$coefficients[, 2],
+       se_cluster = ct[, 2],
+       conf.low   = ci[, 1], conf.high = ci[, 2],
+       p_cluster  = ct[, 4]) |>
+  kable(digits = 4)
+
+c(n_rows = nobs(m_all), n_players = n_distinct(d$playerId),
+  adj_r2 = summary(m_all)$adj.r.squared, sigma = summary(m_all)$sigma)
+
+log_model("final_all", m_all, step = "Final refit", note = "p2_extra terms, all 840 rows")
+
+# Typical 95% prediction interval half-width for a new player
+mean(predict(m_all, interval = "prediction")[, "upr"] - fitted(m_all))
+```
+**Result (3):** Refit on all 840 rows (476 players), the frozen model has adjusted R² 0.785 and
+residual SE 0.153. With standard errors clustered by player, every term remains significant (largest
+p = 0.004, on-ice goal share). The clustered standard errors are at most about 20% larger than the
+ordinary ones (primary assists: 0.097 → 0.117), so players appearing in both seasons doesn't change
+any conclusion. Most estimates are within 10% of the training-only fit. The exceptions are new team
+points % (0.387 → 0.274, 95% CI 0.16 to 0.39), primary assists (0.56 → 0.68) and goal share
+(−0.49 → −0.41). Team strength mattered somewhat less in 2025-26, so the pooled estimate is the
+better guide. A typical 95% prediction interval is about ±0.30 Game Score per game.
+
+**Meaning:** Holding a player's recent stats fixed, the final estimates say:
+
+- **Changing teams** costs about 0.058 Game Score per game (95% CI 0.034 to 0.083).
+- **Playing for a stronger team** helps: about +0.027 per 0.10 of points % (the gap between a
+  .450 and a .550 team).
+- **Age:** each year of age costs about 0.008 (0.08 over a decade).
+- **Position:** defencemen produce about 0.065 more than forwards with the same stats.
+- **Luck correction:** an on-ice goal share 5 points above what the player's shot share predicts
+  lowers his projection for the next year by about 0.02.
+- **Production:** goals, primary and secondary assists and shots carry the most weight, and on-ice
+  Corsi % is the strongest single predictor (a 5-point higher shot share adds about 0.10 Game Score
+  per game).
+
+The prediction interval shows how much uncertainty remains for any one player: most of a season's
+surprises (role changes, injuries, hot or cold shooting) can't be seen in past stats.

@@ -1,0 +1,455 @@
+---
+title: "NHL Game Score Projection: Pass 3, Interactions"
+output: html_document
+---
+
+Starting model: `p2_extra` from Pass 2. Training rows only (n = 419).
+
+Predictors: 6/3/1 × games-played averages of primary assists, secondary assists, goals, shots,
+on-ice Corsi %, OZ start % and net penalties; on-ice goal share; age (linear); position group;
+changed team; new team points %.
+
+```{r setup, message = FALSE}
+library(tidyverse); library(broom); library(here); library(knitr)
+source(here("R/selection_helpers.R"))
+source(here("R/model_log.R"))
+load_model_log()
+
+d <- read_csv(here("data/processed/model_data_p2_final.csv"), show_col_types = FALSE) |>
+  mutate(
+    pos_group     = factor(pos_group, levels = c("Forward", "Defence")),
+    changed_team  = factor(changed_team, levels = c("No", "Yes")),
+    target_season = factor(target_season, levels = c("2024-25", "2025-26"))
+  )
+train <- filter(d, target_season == "2024-25")
+
+current_terms <- readLines(here("output/specs/current_terms.txt"))
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+
+# Check: same data and same model as p2_extra
+stopifnot(nrow(train) == 419,
+          isTRUE(all.equal(coef(m_cur), coef(get_model("p2_extra")))))
+base_loo <- sqrt(mean(loo_resid(m_cur)^2))
+```
+
+## 0. Setup and diagnostics
+
+**Purpose:** Build every column the later steps need, and see where the current model misses,
+before any interaction is tested. The diagnostic is description only: the planned tests were
+fixed in advance and don't change based on it.
+
+### 0a. Derived columns
+
+All columns are built on the full data `d` (both seasons), so the 2025-26 holdout has them
+too. The one threshold (top power-play role) comes from training rows only.
+
+```{r derived-cols}
+wgp <- function(x1, x2, x3) {                       # 6/3/1 x games-played average, as in Pass 2
+  (6 * d$gp_lag1 * x1 + 3 * d$gp_lag2 * x2 + d$gp_lag3 * x3) /
+    (6 * d$gp_lag1 + 3 * d$gp_lag2 + d$gp_lag3)
+}
+
+d <- d |>
+  mutate(
+    mover       = as.numeric(changed_team == "Yes"),
+    pts_wg      = goals_wg + a1_wg + a2_wg,                          # points per game
+    # Team strength while his stats were recorded, weighted like his stats
+    old_team_w  = wgp(team_pt_lag1, team_pt_lag2, team_pt_lag3),
+    team_change = team_pt_pct - old_team_w,                          # > 0: stronger team than before
+    centre      = as.numeric(position == "Centre"),
+    net_fo_wg   = wgp(net_fo_lag1, net_fo_lag2, net_fo_lag3),
+    pp_share_wg = wgp(pp_share_lag1, pp_share_lag2, pp_share_lag3),
+    # Moved in either of the two previous offseasons (independent of this season's move)
+    journeyman  = as.numeric(moved_t2_t1 == "Yes" | moved_t3_t2 == "Yes"),
+    age_band    = cut(age, c(0, 26, 31, Inf), labels = c("26 or under", "27-31", "32+"))
+  )
+
+# Top power-play role: top quartile of PP share, threshold from training rows only
+pp_cut <- quantile(d$pp_share_wg[d$target_season == "2024-25"], 0.75)
+d <- d |> mutate(pp_role = as.numeric(pp_share_wg >= pp_cut))
+
+new_cols <- c("mover", "pts_wg", "old_team_w", "team_change", "centre", "net_fo_wg",
+              "pp_share_wg", "journeyman", "pp_role", "off_corsi_pct_wg")
+stopifnot(!anyNA(d[new_cols]))
+
+train <- filter(d, target_season == "2024-25")
+stopifnot(isTRUE(all.equal(coef(lm(make_formula("gs_gp", current_terms), data = train)),
+                           coef(m_cur))))                            # same model as before
+
+# Quick look: group sizes and ranges
+c(pp_cut = unname(pp_cut))
+train |>
+  summarise(movers = sum(mover), centres = sum(centre), pp_role = sum(pp_role),
+            journeymen = sum(journeyman)) |>
+  kable()
+summary(select(train, old_team_w, team_change, net_fo_wg, pp_share_wg, off_corsi_pct_wg))
+```
+
+### 0b. Where does the current model miss?
+
+Mean residual (actual minus predicted Game Score per game) by group. A positive mean means
+the model under-predicts that group. |t| above about 2 means the miss is consistent, not noise.
+
+```{r resid-by-group}
+train <- train |>
+  mutate(resid = resid(m_cur),
+         move  = case_when(changed_team == "No"          ~ "Stayed",
+                           team_pt_pct > old_team_pt_pct ~ "Moved to better team",
+                           TRUE                          ~ "Moved to same or worse team"),
+         pp_role_lab = if_else(pp_role == 1, "Top PP role", "Other"))
+
+map_dfr(c(move = "move", position = "position", age_band = "age_band", pp_role = "pp_role_lab"),
+        function(v) {
+          train |>
+            group_by(group = as.character(.data[[v]])) |>
+            summarise(n = n(), mean_resid = mean(resid), se = sd(resid) / sqrt(n()),
+                      .groups = "drop") |>
+            mutate(t = mean_resid / se)
+        }, .id = "grouping") |>
+  kable(digits = 3)
+```
+
+**Result (0):** The current model shows no consistent miss for any group: every mean residual is
+within ±0.02 Game Score per game, and every |t| is below 1.2. (The Stayed and Defence means are
+zero by construction, since changed team and position group are in the model.) Players who moved
+to a stronger team are slightly over-predicted (−0.018, t = −0.9), the opposite of the concern
+that the model under-rates good players leaving weak teams, but the difference is within noise.
+Right wings (−0.019, t = −1.2) and players 26 or under (−0.015, t = −0.8) show similarly small,
+non-significant misses. Because this table checks only group averages, not whether a predictor's
+effect differs between groups, the planned interaction tests are still needed.
+
+## 1. Team context: old team → new team
+
+**Question:** Does the strength of the teams a player's stats were recorded on matter, once
+his new team's strength is known?
+
+**Why:** Every stat in the model was recorded on the player's teams over the last three seasons.
+Stats from strong teams are likely inflated by good teammates, so, holding his stats fixed, a
+stronger old team should mean a lower prediction. Together, old and new team strength describe
+the transition a player faces, whether he moved or not: a stayer's team can also improve or
+decline. Pass 2 Section 2 tested pieces of this (old team points %, three seasons of team
+strength, the change in team strength) and rejected them, but in a different model. Here, old
+team strength is weighted the same way as the stats (6/3/1 × games played).
+
+**Test:**
+
+- (a) Add old team strength (`old_team_w`); expected negative.
+- (b) Change-only restriction: replace new and old with their difference (`team_change`). This
+  is nested in (a), so an F-test checks whether one coefficient is enough.
+- (c) Mover × old team strength: is the discount larger for movers? Expected negative.
+
+**What I'm looking for:** (a) p < 0.05, BIC drops, negative sign. (b) If p > 0.05, use the simpler
+change-only form. (c) p < 0.05, BIC drops, negative sign.
+
+```{r team-context}
+m_both   <- lm(make_formula("gs_gp", c(current_terms, "old_team_w")), data = train)
+m_change <- lm(make_formula("gs_gp", c(setdiff(current_terms, "team_pt_pct"), "team_change")),
+               data = train)
+m_tmover <- lm(make_formula("gs_gp", c(current_terms, "old_team_w", "I(mover * old_team_w)")),
+               data = train)
+
+cor(train$team_pt_pct, train$old_team_w)       # how much new and old team strength overlap
+
+anova(m_cur, m_both)       # (a) does old team strength add, given new team strength?
+anova(m_change, m_both)    # (b) is "only the change matters" enough? (p > 0.05: yes)
+anova(m_both, m_tmover)    # (c) is the old-team discount different for movers?
+
+tibble(model    = c("new team only (current)", "new + old team", "change only",
+                    "new + old + mover x old"),
+       n_coef   = map_int(list(m_cur, m_both, m_change, m_tmover), ~ length(coef(.x))),
+       BIC      = map_dbl(list(m_cur, m_both, m_change, m_tmover), BIC),
+       loo_rmse = map_dbl(list(m_cur, m_both, m_change, m_tmover), ~ sqrt(mean(loo_resid(.x)^2)))) |>
+  kable(digits = 4)
+
+tidy(m_tmover, conf.int = TRUE) |>
+  filter(term %in% c("team_pt_pct", "old_team_w", "I(mover * old_team_w)")) |>
+  kable(digits = 4)
+```
+
+**Result (1):** Old team strength adds nothing once new team strength is known (F = 0.06,
+p = 0.80), even though the two are only moderately correlated (r = 0.49), so there was enough
+separate variation to detect an effect. The change-only form is clearly rejected (F = 11.3,
+p = 0.0009): new team strength matters on its own and can't be replaced by the difference
+between new and old. The old-team discount is no different for movers (p = 0.47).
+
+**Meaning for the model:** The teams a player's stats were recorded on are already reflected in
+those stats. On-ice Corsi %, goal share and production were all measured with his old teammates,
+so old team strength on top of them adds nothing, and it doesn't need an extra discount for
+movers. What matters is the strength of the team he plays for next season. Team strength stays
+in the model as new team points % alone, and Pass 2's rejection of old team strength holds on
+the final model.
+
+**Decision:** No change; keep `team_pt_pct`.
+
+## 2. Mover interactions
+
+**Question:** Do any of the model's predictors work differently for players who changed teams?
+
+**Why:** A mover's stats were recorded with teammates, a coach and a role he no longer has. Pass 1
+(EDA 5c) found that deployment and on-ice stats change about 1.5 times as much between seasons for
+movers, while individual production carries over. Some predictors may therefore deserve less weight
+for movers, and the new team's strength may deserve more.
+
+**Test:** Five planned interactions, each with its expected sign stated in advance, tested one at
+a time against the current model (with any needed main effect added to both models). Holm
+adjustment across the five.
+
+| Interaction | Hypothesis | Expected |
+|---|---|---|
+| Mover × old team's off-ice Corsi % | The team part of Corsi % doesn't carry over | − |
+| Mover × new team points % | New team strength matters more for movers | + |
+| Mover × on-ice goal share | Old-team luck carries over even less | − |
+| Mover × production | Moving hurts high scorers more (Pass 1 lead) | − |
+| Mover × power-play share | A power-play role doesn't follow the player | − |
+
+**What I'm looking for:** Holm-adjusted p < 0.05, BIC drops, and the expected sign. With 136 movers,
+power is limited: an estimate with the right sign that misses significance is reported as
+consistent with the hypothesis, but not added.
+
+```{r mover-interactions}
+planned <- list(
+  `Mover x old team off-ice Corsi %` = c(main = "off_corsi_pct_wg", inter = "I(mover * off_corsi_pct_wg)", sign = "-"),
+  `Mover x new team points %`        = c(main = NA,                 inter = "I(mover * team_pt_pct)",     sign = "+"),
+  `Mover x on-ice goal share`        = c(main = NA,                 inter = "I(mover * gf_pct_wg)",       sign = "-"),
+  `Mover x production`               = c(main = NA,                 inter = "I(mover * pts_wg)",          sign = "-"),
+  `Mover x power-play share`         = c(main = "pp_share_wg",      inter = "I(mover * pp_share_wg)",     sign = "-")
+)
+
+test_inter <- function(p, name) {
+  main <- if (is.na(p["main"])) character(0) else p[["main"]]   # main effect for hierarchy
+  m0 <- lm(make_formula("gs_gp", c(current_terms, main)), data = train)
+  m1 <- lm(make_formula("gs_gp", c(current_terms, main, p[["inter"]])), data = train)
+  a  <- anova(m0, m1)
+  ci <- confint(m1)[p[["inter"]], ]
+  tibble(interaction = name, expected = p[["sign"]], coef = coef(m1)[[p[["inter"]]]],
+         conf.low = ci[1], conf.high = ci[2], p_value = a$`Pr(>F)`[2],
+         d_BIC = BIC(m1) - BIC(m0), loo_rmse = sqrt(mean(loo_resid(m1)^2)))
+}
+
+mover_res <- imap_dfr(planned, test_inter) |>
+  mutate(p_holm  = p.adjust(p_value, method = "holm"),
+         sign_ok = if_else(sign(coef) == if_else(expected == "+", 1, -1), "yes", "no"),
+         base_loo = base_loo)
+kable(mover_res, digits = 4)
+
+# The Corsi split: what each part of Corsi % is worth, for stayers and movers
+m_split <- lm(make_formula("gs_gp", c(current_terms, "off_corsi_pct_wg",
+                                      "I(mover * off_corsi_pct_wg)")), data = train)
+b <- coef(m_split); V <- vcov(m_split)
+on <- "oi_corsi_pct_wg"; off <- "off_corsi_pct_wg"; int <- "I(mover * off_corsi_pct_wg)"
+tibble(part = c("Player's own impact (relative Corsi)", "Old team context, stayers",
+                "Old team context, movers"),
+       coef = c(b[on], b[on] + b[off], b[on] + b[off] + b[int]),
+       se   = c(sqrt(V[on, on]),
+                sqrt(V[on, on] + V[off, off] + 2 * V[on, off]),
+                sqrt(sum(V[c(on, off, int), c(on, off, int)])))) |>
+  mutate(conf.low = coef - 1.96 * se, conf.high = coef + 1.96 * se) |>
+  kable(digits = 3)
+```
+
+**Result (2):** None of the five mover interactions meets the rule. The closest is mover ×
+production: the expected negative sign (−0.13, 95% CI −0.26 to −0.005, raw p = 0.042) and a small
+LOO gain (0.1512 → 0.1508), but BIC rises by 1.8 and the Holm-adjusted p is 0.21. Mover × goal
+share (p = 0.14), the Corsi split (p = 0.69) and mover × power-play share (p = 0.37) have the
+expected signs but very wide intervals. Mover × new team points % has the opposite sign to the
+one expected (p = 0.44).
+
+**Meaning for the model:** Movers' stats predict their next season about as well as stayers' do;
+the main effect of changing teams (about −0.06) captures the cost of a move. There is a weak sign
+that moving costs high scorers more: about 0.13 Game Score per game for each point per game, so
+roughly 0.04 extra for a depth player and 0.10 for a point-per-game player. This matches the
+Pass 1 lead but isn't strong enough to model. The hypotheses that the old team's context or a
+power-play role fails to carry over all point the expected way, but with 136 movers the data
+can't confirm them. These are reported as consistent with the hypotheses, not as findings. New
+team strength doesn't matter more for movers; if anything slightly less, matching the small
+over-prediction of players who moved to stronger teams in Step 0.
+
+**Decision:** No mover interactions added.
+
+## 3. Position interactions
+
+**Question:** Do forwards and defencemen need different coefficients, and do faceoffs matter
+for centres?
+
+**Why:** Defencemen and forwards have different roles: point shots are lower quality, and
+defencemen's on-ice shot share reflects defensive play more. The model gives both positions the
+same slope for every stat and lets only their average level differ. Separate models would
+allow every slope to differ; the Chow test checks whether that's needed. Faceoffs failed as a
+main effect (Pass 2, 8d), but they only matter for centres, so the right test is an interaction.
+
+**Test:**
+
+- (3a) Gate, Chow test: the pooled model vs position group × every term (partial F-test).
+- (3b) Only if the gate is significant: position group × each term, one at a time, Holm-adjusted.
+- (3c) Centre × net faceoffs (with the faceoff and centre main effects), expected positive. A
+  planned single test.
+
+**What I'm looking for:** (3a) p < 0.05 to proceed to 3b and to consider separate models. (3b)
+Holm-adjusted p < 0.05 and BIC drops. (3c) p < 0.05, BIC drops, positive sign.
+
+```{r position-interactions}
+# (3a) Chow test: should every slope differ between forwards and defencemen?
+others <- setdiff(current_terms, "pos_group")
+m_chow <- lm(make_formula("gs_gp", paste0("pos_group * (", paste(others, collapse = " + "), ")")),
+             data = train)
+anova(m_cur, m_chow)
+tibble(model    = c("pooled (current)", "every slope by position"),
+       n_coef   = c(length(coef(m_cur)), length(coef(m_chow))),
+       BIC      = c(BIC(m_cur), BIC(m_chow)),
+       loo_rmse = c(base_loo, sqrt(mean(loo_resid(m_chow)^2)))) |>
+  kable(digits = 4)
+
+# (3b) Position x each term, one at a time (read only if 3a is significant)
+map_dfr(others, function(t) {
+  m1 <- lm(make_formula("gs_gp", c(current_terms, paste0("pos_group:", t))), data = train)
+  a  <- anova(m_cur, m1)
+  tibble(term = t, defence_diff = tail(coef(m1), 1), p_value = a$`Pr(>F)`[2],
+         d_BIC = BIC(m1) - BIC(m_cur))
+}) |>
+  mutate(p_holm = p.adjust(p_value, method = "holm")) |>
+  arrange(p_value) |>
+  kable(digits = 4)
+
+# (3c) Centre x net faceoffs
+test_inter(c(main = "net_fo_wg + centre", inter = "I(centre * net_fo_wg)", sign = "+"),
+           "Centre x net faceoffs") |>
+  kable(digits = 4)
+```
+**Result (3):** Forwards and defencemen don't need different slopes. The Chow test is not
+significant (F = 0.92 on 11 df, p = 0.52), and letting every slope differ by position makes the
+model worse: BIC +55.8, LOO RMSE 0.1512 → 0.1537. Tested one at a time, no term differs by position
+(smallest raw p = 0.15, for changed team; every Holm-adjusted p = 1). Centre × net faceoffs has
+the expected positive sign (0.029 per net faceoff per game) but is far from significant (p = 0.44,
+95% CI −0.045 to 0.104).
+
+**Meaning for the model:** Once each position's average level is allowed to differ (the
+position-group main effect), forwards and defencemen turn the same stats into Game Score at the
+same rates. That includes shots and Corsi %, where defencemen's different roles might have
+suggested otherwise. Separate models for each position would add 11 coefficients and predict
+worse, so Step 6 is skipped and one pooled model is used. Faceoffs remain undetectable even when
+restricted to centres. As in Pass 2, the estimate (0.029) is about three times Game Score's direct
+credit (0.01), so even if real it would mostly reflect the roles of faceoff-winning centres, not
+the faceoffs themselves.
+
+**Decision:** No position interactions; one pooled model (Step 6 skipped).
+
+## 4. Role and age interactions
+
+**Question:** Do a player's age or power-play role change how his production predicts next
+season, and do players who moved before decline more?
+
+**Why:**
+
+- **Age × production:** Pass 1 found a hint (p = 0.015) that older high scorers decline faster.
+  Section 5 of Pass 2 fixed one linear age slope for everyone; this asks whether the slope is
+  steeper for players with more production to lose.
+- **Power-play role × production:** Power-play points depend on a role that can be lost
+  (a new coach, a younger player promoted), so production from top power-play players may carry
+  over less.
+- **Journeyman:** Players who moved in either of the two previous offseasons may be players teams
+  keep giving up on. Pass 2 Section 2 tested earlier moves in a different model (p = 0.73);
+  this is a retest on the final model.
+
+**Test:** Three planned tests, each against the current model, with Holm adjustment across the
+three.
+
+| Test | Expected |
+|---|---|
+| Age × production | − |
+| Top power-play role × production (with role main effect) | − |
+| Journeyman (main effect) | − |
+
+**What I'm looking for:** Holm-adjusted p < 0.05, BIC drops, expected sign.
+
+```{r role-age}
+role_age <- list(
+  `Age x production`             = c(main = NA,        inter = "I(age * pts_wg)",     sign = "-"),
+  `Top PP role x production`     = c(main = "pp_role", inter = "I(pp_role * pts_wg)", sign = "-"),
+  `Journeyman (main effect)`     = c(main = NA,        inter = "journeyman",          sign = "-")
+)
+
+imap_dfr(role_age, test_inter) |>
+  mutate(p_holm  = p.adjust(p_value, method = "holm"),
+         sign_ok = if_else(sign(coef) == if_else(expected == "+", 1, -1), "yes", "no"),
+         base_loo = base_loo) |>
+  kable(digits = 4)
+```
+
+**Result (4):** None of the three meets the rule. Age × production has the expected negative sign
+(−0.015, 95% CI −0.030 to −0.0004, raw p = 0.044) and a small LOO gain (0.1512 → 0.1509), but BIC
+rises by 1.8 and the Holm-adjusted p is 0.13. Top power-play role × production has the opposite
+sign to the one expected (p = 0.42). Journeyman has the expected sign but is far from significant
+(−0.010, p = 0.53).
+
+**Meaning for the model:** There is a weak sign that older high scorers decline faster: about 0.015
+Game Score per game more per year of age for each point per game, so roughly 0.12 extra decline
+from age 26 to 34 for a point-per-game player and little for a depth player. Together with mover ×
+production in Step 2 (raw p = 0.042), both Pass 1 leads point the same way: high scorers fall back
+more, whether through aging or a move, than a single slope allows. But each fails BIC and its
+family's adjustment, so neither is modelled; they are reported as consistent with the hypotheses.
+Power-play production carries over as well as other production, and previous moves don't predict
+decline.
+
+**Decision:** No role or age interactions added.
+
+## 5. Exploratory screen
+
+**Question:** Is there any interaction among the model's terms that the planned tests didn't
+anticipate?
+
+**Why:** Steps 1–4 tested specific hypotheses. A screen of every pair of model terms catches
+anything unexpected, at a strict threshold, since many pairs are tested at once.
+
+**Test:** `screen_interactions()` adds each two-way interaction among the 12 model terms (66 pairs)
+to the current model one at a time, with a partial F-test and a Bonferroni adjustment across all
+pairs.
+
+**What I'm looking for:** Bonferroni-adjusted p < 0.05 and BIC drops. Pairs significant only before
+adjustment are listed as leads, not added.
+
+```{r screen}
+screen <- screen_interactions(train, "gs_gp", current_terms, current_terms)
+
+screen |>
+  summarise(pairs = n(), raw_p_below_05 = sum(p_value < 0.05), bonf_p_below_05 = sum(p_adj < 0.05),
+            bic_drops = sum(d_BIC < 0)) |>
+  kable()
+
+screen |> slice_head(n = 10) |> select(interaction, F, p_value, p_adj, d_BIC) |> kable(digits = 4)
+```
+
+**Result (5):** None of the 66 pairs passes: every Bonferroni-adjusted p is 1 and no interaction
+lowers BIC. Only two pairs reach raw p < 0.05 (age × primary assists, p = 0.021; age × on-ice goal
+share, p = 0.030), fewer than the roughly three expected by chance. The leading pairs (age × primary
+and secondary assists; changed team × goals, primary and secondary assists) are the separate parts
+of the two near misses in Steps 2 and 4, so the screen finds nothing new.
+
+## 7. Conclusion
+
+No interaction meets the rule, so `p2_extra` remains the working model.
+
+| Step | Tests | Kept | Closest |
+|---|---|---|---|
+| 1. Team context | 3 | 0 | none; old team strength p = 0.80 |
+| 2. Mover family | 5 | 0 | mover × production, raw p = 0.042 (Holm 0.21) |
+| 3. Position | Chow test + 11 + 1 | 0 | Chow test p = 0.52 |
+| 4. Role and age | 3 | 0 | age × production, raw p = 0.044 (Holm 0.13) |
+| 5. Screen | 66 pairs | 0 | age × primary assists, raw p = 0.021 (Bonferroni 1) |
+
+**Meaning for the model:** The additive model holds. About 20 hypotheses were stated with their
+expected directions before testing, followed by a screen of all 66 pairs, and none justifies an
+interaction:
+
+- **Team context:** a player's stats already carry his old team's context, so only the new team's
+  strength matters.
+- **Movers:** their stats predict next season as well as stayers' do, apart from the overall cost
+  of moving (about −0.06).
+- **Position:** forwards and defencemen turn the same stats into Game Score at the same rates, so
+  one pooled model beats separate ones (BIC +55.8 and worse LOO RMSE for fully separate slopes).
+
+The one consistent pattern: high scorers fall back more than a single slope allows, whether they
+age (raw p = 0.044) or move (raw p = 0.042). Both point the expected way and both match leads from
+Pass 1, but neither survives BIC or the adjustment for multiple tests. They are reported as
+consistent with the hypothesis, not as findings, and would be worth testing in a larger sample.
+
+**Decision:** No interactions. Final model before diagnostics: `p2_extra`.

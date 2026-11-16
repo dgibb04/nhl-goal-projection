@@ -1,0 +1,332 @@
+---
+title: "NHL Game Score Projection: Diagnostics"
+output: html_document
+---
+
+Model: `p2_extra` (no interactions added in Pass 3). Training rows only (n = 419).
+
+```{r setup, message = FALSE}
+library(tidyverse); library(broom); library(here); library(knitr)
+source(here("R/selection_helpers.R"))
+source(here("R/model_log.R"))
+load_model_log()
+
+d <- read_csv(here("data/processed/model_data_p2_final.csv"), show_col_types = FALSE) |>
+  mutate(pos_group     = factor(pos_group, levels = c("Forward", "Defence")),
+         changed_team  = factor(changed_team, levels = c("No", "Yes")),
+         target_season = factor(target_season, levels = c("2024-25", "2025-26")))
+train <- filter(d, target_season == "2024-25")
+
+current_terms <- readLines(here("output/specs/current_terms.txt"))
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+stopifnot(nrow(train) == 419, isTRUE(all.equal(coef(m_cur), coef(get_model("p2_extra")))))
+```
+
+## 1. Residual checks
+
+**Question:** Do the model's assumptions (linearity, constant variance, normal errors) hold?
+
+**Why:** Ordinary least squares gives the best estimates and valid tests and intervals only if the
+errors have the same spread for every player and are roughly normal. Two features of the data
+make problems likely:
+
+- Game Score per game is right-skewed, with a long tail of high scorers.
+- Players with fewer target-season games have noisier per-game averages.
+
+**Test:**
+
+- The four standard residual plots.
+- A score test for non-constant variance (against fitted values, games played and position).
+- Absolute residual against games played and fitted value.
+
+**What I'm looking for:**
+
+- **Linearity:** a flat smoothed line in residuals vs fitted.
+- **Constant variance:** no funnel, and a non-significant score test.
+- **Normality:** Q-Q points on the line apart from a few in the tails.
+- **Games played:** if spread falls clearly as games played rises, weight by games played (D2).
+
+```{r residual-plots, fig.width = 9, fig.height = 8}
+par(mfrow = c(2, 2)); plot(m_cur); par(mfrow = c(1, 1))
+```
+On initial viewing, the scale location graph bears further look 
+
+```{r variance-tests}
+car::ncvTest(m_cur)                            # spread vs fitted values
+car::ncvTest(m_cur, ~ gp)                      # spread vs target-season games played
+car::ncvTest(m_cur, ~ pos_group)               # spread by position
+```
+
+```{r spread-drivers, fig.width = 10, fig.height = 4}
+diag_df <- train |> mutate(fitted = fitted(m_cur), abs_resid = abs(resid(m_cur)))
+
+p_gp  <- ggplot(diag_df, aes(gp, abs_resid)) +
+  geom_point(alpha = 0.3) + geom_smooth(method = "loess", se = TRUE) +
+  labs(x = "Games played, target season", y = "|Residual|")
+p_fit <- ggplot(diag_df, aes(fitted, abs_resid)) +
+  geom_point(alpha = 0.3) + geom_smooth(method = "loess", se = TRUE) +
+  labs(x = "Fitted Game Score per game", y = "|Residual|")
+gridExtra::grid.arrange(p_gp, p_fit, ncol = 2)
+```
+
+**Result (1):** Linearity holds: the residuals vs fitted line stays flat. The errors are close to
+normal; the Q-Q plot follows the line, with a slightly heavy right tail (two players under-predicted
+by about 0.5–0.6). The spread changes mildly with the fitted value (score test χ² = 6.15, p = 0.013):
+residuals are narrower for players predicted near zero and level from about 0.5 up. That pattern
+comes from a floor: Game Score per game can barely go below zero, so low predictions can't miss by
+much on the low side. Spread doesn't depend on target-season games played (p = 0.22) or position
+(p = 0.58), so weighting by games played isn't needed. No player has high influence: the largest
+leverage is about 0.10, and no point approaches the Cook's distance contours.
+
+The spread plots locate the effect. The typical absolute miss is flat at about 0.11 across
+target-season games played (40–82), but rises with the fitted value from about 0.08 near zero to
+about 0.13 at 0.5 and stays level above that. The uneven spread is confined to low-scoring
+players, where the floor limits how far below the prediction a player can fall; there is no
+widening for high scorers.
+
+## 2. Remedy for non-constant variance
+
+**Question:** Does a transformation of the response fix the uneven spread, and do the conclusions
+depend on it?
+
+**Why:** The spread grows with the fitted value at the low end (Section 1). Box-Cox estimates the
+power transformation of the response that best evens out the spread. Game Score per game has a
+few negative values, so it is shifted by 0.1 first. Robust (HC3) standard errors give a second
+check: they stay valid even when the spread is uneven, so if every term stays significant with
+them, the uneven spread doesn't affect any conclusion.
+
+**Test:**
+
+- (a) Box-Cox: estimate λ and its 95% CI.
+- (b) If the CI excludes 1, refit with a round λ inside the CI (0.5 = square root, 0 = log). Then
+  recheck the spread, and compare leave-one-out RMSE on the **original** scale.
+- (c) Coefficients with ordinary and HC3 standard errors, side by side.
+
+**What I'm looking for:**
+
+- **Transformation:** only if λ's CI excludes 1, the spread test is no longer significant
+  afterwards, **and** LOO RMSE on the original scale is no worse. Otherwise keep the untransformed
+  model, which is easier to interpret.
+- **HC3:** every term that was significant should stay significant.
+
+```{r boxcox}
+stopifnot(min(train$gs_gp) + 0.1 > 0)                         # shift makes every value positive
+
+bc  <- MASS::boxcox(lm(make_formula("I(gs_gp + 0.1)", current_terms), data = train),
+                    lambda = seq(-0.5, 1.5, 0.01))
+lam <- bc$x[which.max(bc$y)]
+lam_ci <- range(bc$x[bc$y > max(bc$y) - qchisq(0.95, 1) / 2])
+c(lambda = lam, ci_low = lam_ci[1], ci_high = lam_ci[2])
+```
+
+```{r transformed-fit}
+lam_r <- 0.75        # EDIT: a round value inside the CI above (0.5 = sqrt, 0 = log)
+
+tf   <- function(y) if (lam_r == 0) log(y + 0.1) else ((y + 0.1)^lam_r - 1) / lam_r
+back <- function(z) if (lam_r == 0) exp(z) - 0.1 else (lam_r * z + 1)^(1 / lam_r) - 0.1
+
+train$gs_t <- tf(train$gs_gp)
+m_t <- lm(make_formula("gs_t", current_terms), data = train)
+
+car::ncvTest(m_t)                                              # is the spread even now?
+
+# Leave-one-out predictions, back-transformed to Game Score per game
+loo_orig <- train$gs_gp - back(train$gs_t - loo_resid(m_t))
+tibble(model    = c("untransformed", paste0("Box-Cox, lambda = ", lam_r)),
+       loo_rmse = c(sqrt(mean(loo_resid(m_cur)^2)), sqrt(mean(loo_orig^2)))) |>
+  kable(digits = 4)
+```
+
+```{r hc3}
+hc3 <- lmtest::coeftest(m_cur, vcov = sandwich::vcovHC(m_cur, type = "HC3"))
+tibble(term   = names(coef(m_cur)),
+       est    = coef(m_cur),
+       se_ols = summary(m_cur)$coefficients[, 2],
+       se_hc3 = hc3[, 2],
+       p_ols  = summary(m_cur)$coefficients[, 4],
+       p_hc3  = hc3[, 4]) |>
+  kable(digits = 4)
+```
+
+**Result (2):** Box-Cox gives λ = 0.72 (95% CI 0.61 to 0.83), which excludes 1: the data favours a
+mild transformation, consistent with the floor effect at low values. Refitting with λ = 0.75, a
+round value inside the interval, [evens out the spread / reduces but doesn't remove it] (score test
+p = __, vs 0.013 untransformed), but doesn't improve prediction: LOO RMSE on the original scale is
+0.1516, against 0.1512 for the untransformed model. A stronger transformation (square root, outside
+the interval) predicts worse still (0.1555): the further the response is transformed, the worse
+the predictions. With HC3 robust standard errors, every term remains significant at the 5% level
+(largest p = 0.011, position group); the robust standard errors differ from the ordinary ones by at
+most 17% (goals 0.151 → 0.176; primary assists 0.137 → 0.161).
+
+**Meaning for the model:** The uneven spread is real but mild, and it affects only low-scoring
+players. It affects standard errors and prediction intervals, not the coefficient estimates, and
+the HC3 check shows it doesn't change any conclusion about which terms matter. A transformation
+would put every coefficient on a scale that's hard to interpret ("Game Score per game to the 0.75
+power") without improving prediction, losing plain statements such as "changing teams costs about
+0.06 Game Score per game". One limitation remains: prediction intervals based on a single spread
+will be slightly too wide for low-scoring players and slightly too narrow for typical ones.
+
+**Decision:** Keep the untransformed model (`p2_extra`); report HC3 standard errors alongside the
+ordinary ones.
+
+
+## 3. Influential players
+
+**Question:** Does any player, or small group of players, drive the fit?
+
+**Why:** Least squares can be pulled by players with unusual predictor values (high leverage) or
+results far from their prediction (large residuals). If a few players change the coefficients
+noticeably, the conclusions rest on them rather than on the sample as a whole.
+
+**Test:**
+
+- Leverage (hat values; flagged above 2p/n).
+- Studentized residuals (flagged above |3|), with a Bonferroni outlier test.
+- Cook's distance (flagged above 4/n).
+- The top players by Cook's distance, by name.
+- A refit without every flagged player, comparing the coefficients.
+
+**What I'm looking for:** No coefficient changes sign or significance, and no change larger than
+about one standard error. If so, every player stays in. Players are removed only for data errors,
+not for being unusual.
+
+```{r influence}
+p <- length(coef(m_cur)); n <- nobs(m_cur)
+infl <- train |>
+  transmute(row = row_number(), name, team, position, age = round(age, 1), gs_gp,
+            fitted = fitted(m_cur), resid = resid(m_cur), leverage = hatvalues(m_cur),
+            rstudent = rstudent(m_cur), cooks = cooks.distance(m_cur))
+
+tibble(threshold = c(paste0("leverage > 2p/n = ", round(2 * p / n, 3)),
+                     "|studentized residual| > 3",
+                     paste0("Cook's D > 4/n = ", round(4 / n, 4))),
+       n_players = c(sum(infl$leverage > 2 * p / n), sum(abs(infl$rstudent) > 3),
+                     sum(infl$cooks > 4 / n))) |>
+  kable()
+
+car::outlierTest(m_cur)                                   # Bonferroni-adjusted outlier test
+
+infl |> arrange(desc(cooks)) |> slice_head(n = 10) |> kable(digits = 3)
+```
+
+```{r influence-refit}
+flag   <- infl$cooks > 4 / n
+m_drop <- lm(make_formula("gs_gp", current_terms), data = train[!flag, ])
+
+tibble(term     = names(coef(m_cur)),
+       full     = coef(m_cur),
+       dropped  = coef(m_drop),
+       change   = dropped - full,
+       change_in_se = change / summary(m_cur)$coefficients[, 2],   # change in standard errors
+       p_full   = summary(m_cur)$coefficients[, 4],
+       p_drop   = summary(m_drop)$coefficients[, 4]) |>
+  kable(digits = 4)
+c(players_dropped = sum(flag))
+```
+
+**Result (3):** No player dominates the fit. The largest Cook's distance is 0.062 (Leon Draisaitl),
+far below the 0.5–1 range usually treated as influential; 24 players exceed the loose 4/n screening
+threshold (0.0095), 13 exceed the leverage threshold (2p/n = 0.062) and 4 have |studentized
+residual| > 3. The Bonferroni outlier test flags one player, Sean Monahan (studentized residual
+4.39, adjusted p = 0.006): his season is the one the model explains least, but it is a real season,
+not a data error. The highest-leverage player is Alex Ovechkin (0.068), the oldest in the sample
+at 39.
+
+Refitting without the 24 players above 4/n changes no coefficient's sign or significance; every
+p-value gets smaller, as expected when the largest misses are removed. The largest change is 0.80
+standard errors, for net penalties (0.29 → 0.37); every other change is under 0.55. The on-ice goal
+share coefficient becomes more negative (−0.49 → −0.56), consistent with some of the removed
+players, the elite finishers, having a high goal share through skill rather than luck. That would
+weaken the luck correction in the full sample.
+
+The largest misses fall into two groups:
+
+- **Elite finishers, under-predicted:** Monahan (+0.63), Draisaitl (+0.46), Aliaksei Protas (+0.49)
+  and Ovechkin (+0.30). Several have scored above their expected goals season after season.
+- **Role or situation changes during the target season:** Elias Pettersson (−0.49), Chris Kreider
+  (−0.43), Steven Stamkos (−0.35, first season with a new team), Philipp Kurashev (−0.34). Protas's
+  breakout at 23 also involved a bigger role.
+
+None is a data error: every one is a real season.
+
+**Meaning for the model:** The conclusions don't rest on a few players, so all 419 stay in. Most of
+the large misses are changes nobody could see from past stats, such as power-play promotions,
+demotions, injuries and new teams during the target season. The leakage rule rightly keeps
+target-season information out of the model, and these surprises are the main reason a typical miss
+is about 0.15 Game Score per game. The first group suggests something systematic, though: players
+who consistently score above their expected goals may be discounted by the on-ice goal share term,
+which treats a high goal share as luck. That is checked next.
+
+```{r finishing-check}
+# Finishing above expected: goals minus individual expected goals per game, weighted like the stats
+wgp_t <- function(x1, x2, x3) (6 * train$gp_lag1 * x1 + 3 * train$gp_lag2 * x2 + train$gp_lag3 * x3) /
+                              (6 * train$gp_lag1 + 3 * train$gp_lag2 + train$gp_lag3)
+train$xg_wg     <- wgp_t(train$xg_lag1, train$xg_lag2, train$xg_lag3)
+train$finish_wg <- train$goals_wg - train$xg_wg
+
+# Do the model's misses line up with finishing?
+ggplot(train |> mutate(resid = resid(m_cur)), aes(finish_wg, resid)) +
+  geom_point(alpha = 0.3) + geom_smooth(method = "loess", se = TRUE) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  labs(x = "Goals minus expected goals per game (6/3/1 x games played)", y = "Residual")
+
+# Add finishing; does the goal-share "luck" coefficient shrink?
+m_fin <- lm(make_formula("gs_gp", c(current_terms, "finish_wg")), data = train)
+anova(m_cur, m_fin)
+tibble(model = c("current", "+ finishing"),
+       gf_pct_coef = c(coef(m_cur)["gf_pct_wg"], coef(m_fin)["gf_pct_wg"]),
+       finish_coef = c(NA, coef(m_fin)["finish_wg"]),
+       BIC = c(BIC(m_cur), BIC(m_fin)),
+       loo_rmse = c(sqrt(mean(loo_resid(m_cur)^2)), sqrt(mean(loo_resid(m_fin)^2)))) |>
+  kable(digits = 4)
+```
+
+```{r finishing-split, fig.width = 10, fig.height = 4}
+# Finishing (goals minus expected goals per game) in each prior season
+fin <- function(k) train[[paste0("goals_lag", k)]] - train[[paste0("xg_lag", k)]]
+train <- train |>
+  mutate(finish_eq     = (fin(1) + fin(2) + fin(3)) / 3,       # lasting finishing: equal weights
+         heater        = fin(1) - finish_eq,                   # last season vs his own usual
+         seasons_above = (fin(1) > 0) + (fin(2) > 0) + (fin(3) > 0))
+
+# Residuals against lasting finishing, and by number of seasons above expected
+p1 <- ggplot(train |> mutate(resid = resid(m_cur)), aes(finish_eq, resid)) +
+  geom_point(alpha = 0.3) + geom_smooth(method = "loess", se = TRUE) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  labs(x = "Goals minus expected goals per game, 3-season average", y = "Residual")
+p2 <- ggplot(train |> mutate(resid = resid(m_cur)), aes(factor(seasons_above), resid)) +
+  geom_boxplot() + geom_hline(yintercept = 0, linetype = 2) +
+  labs(x = "Seasons (of 3) above expected goals", y = "Residual")
+gridExtra::grid.arrange(p1, p2, ncol = 2)
+
+train |> mutate(resid = resid(m_cur)) |>
+  group_by(seasons_above) |>
+  summarise(n = n(), mean_resid = mean(resid), se = sd(resid) / sqrt(n())) |>
+  kable(digits = 3)
+
+# Lasting finishing alone, then lasting finishing + recent heater
+m_eq    <- lm(make_formula("gs_gp", c(current_terms, "finish_eq")), data = train)
+m_split <- lm(make_formula("gs_gp", c(current_terms, "finish_eq", "heater")), data = train)
+anova(m_cur, m_eq, m_split)
+
+tibble(model       = c("current", "+ lasting finishing", "+ lasting finishing + heater"),
+       finish_eq   = c(NA, coef(m_eq)["finish_eq"], coef(m_split)["finish_eq"]),
+       heater      = c(NA, NA, coef(m_split)["heater"]),
+       gf_pct_coef = c(coef(m_cur)["gf_pct_wg"], coef(m_eq)["gf_pct_wg"], coef(m_split)["gf_pct_wg"]),
+       BIC         = map_dbl(list(m_cur, m_eq, m_split), BIC),
+       loo_rmse    = map_dbl(list(m_cur, m_eq, m_split), ~ sqrt(mean(loo_resid(.x)^2)))) |>
+  kable(digits = 4)
+```
+
+**Result (3b):** Finishing above expected (goals minus expected goals per game) doesn't explain
+the model's misses, however it is measured:
+
+- **6/3/1 × games played:** the smoothed residual line stays on zero across nearly all players.
+- **Equal weights over three seasons** (a better measure of a stable skill): the same, apart from
+  a slight upturn above +0.1 that rests on a handful of players and whose confidence band includes
+  zero.
+- **Consistency:** players who beat their expected goals in all three seasons are not
+  under-predicted (median residual about zero for 0, 1, 2 and 3 seasons above expected).
+
+The large misses for Monahan, Draisaitl and Ovechkin are individual surprises, not a bias against
+finishers that this data can detect.

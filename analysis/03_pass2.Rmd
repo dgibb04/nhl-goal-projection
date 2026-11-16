@@ -145,3 +145,755 @@ other team information. Recheck once age, collinearity and lag weights are settl
 dir.create(here("output/specs"), showWarnings = FALSE)
 writeLines(keep, here("output/specs/current_terms.txt"))   # terms of the chosen model (p2_team)
 ```
+
+## 5. Age shape
+
+**Question:** What shape should the age effect take, and does it differ for forwards and defencemen?
+
+From my external knowledge, defenseman and forwards tend to have different aging curves, should they be done seperately or together. 
+
+**Test:** (a) Residual-plus-component plot for age (Week 07). (b) Five age shapes, everything
+else fixed: partial F-tests for nested pairs (Week 06), BIC and leave-one-out RMSE for all.
+(c) Knot sensitivity, 24–28. (d) Age × forward/defence interaction (Week 05).
+
+```{r age-shape}
+current_terms <- keep                                          # the chosen model, used from here on
+dir.create(here("output/specs"), showWarnings = FALSE)
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+no_age <- setdiff(current_terms, c("age", "I(age^2)"))
+stopifnot(!any(grepl("age", no_age)))   # check: no age terms left
+
+age_forms <- list(
+  none      = character(0),
+  linear    = "age",
+  quadratic = "age + I(age^2)",
+  hinge     = "pmax(age - 25, 0)",            # flat until 25, then steady decline
+  piecewise = "age + pmax(age - 25, 0)"       # one slope before 25, another after
+)
+age_fits <- map(age_forms, ~ lm(make_formula("gs_gp", c(no_age, .x)), data = train))
+
+# (a) Shape of age after controlling for everything else: is there curvature left
+#     when age enters as a straight line?
+car::crPlots(age_fits$linear, terms = ~ age)
+
+# (b) Compare the shapes
+map_dfr(age_fits, function(m) {
+  tibble(n_coef = length(coef(m)), adj_r2 = summary(m)$adj.r.squared,
+         BIC = BIC(m), loo_rmse = sqrt(mean(loo_resid(m)^2)))
+}, .id = "age_form") |>
+  kable(digits = 4)
+
+anova(age_fits$none, age_fits$linear, age_fits$quadratic)   # does age matter? is age² needed?
+anova(age_fits$linear, age_fits$piecewise)                  # does the slope change at 25?
+
+b <- coef(age_fits$quadratic)
+unname(-b["age"] / (2 * b["I(age^2)"]))                     # peak age if quadratic
+
+# (c) Knot sensitivity: does the hinge conclusion depend on choosing 25?
+map_dfr(set_names(24:28), function(k) {
+  m <- lm(make_formula("gs_gp", c(no_age, paste0("pmax(age - ", k, ", 0)"))), data = train)
+  tibble(BIC = BIC(m), loo_rmse = sqrt(mean(loo_resid(m)^2)))
+}, .id = "knot") |>
+  kable(digits = 4)
+
+# (d) Do forwards and defencemen age differently? (linear age, for a clean 1-df test)
+m_age_pos <- lm(make_formula("gs_gp", c(no_age, "age * pos_group")), data = train)
+anova(age_fits$linear, m_age_pos)
+
+# (e) How many players are there at each age? (the sample needs three prior NHL seasons)
+count(train, age_band = cut(age, c(0, 23, 25, 30, 35, 45)))
+```
+
+```{r choose-age}
+current_terms <- c(no_age, "age")
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+m_age <- lm(make_formula("gs_gp", current_terms), data = train)
+tidy(m_age, conf.int = TRUE) |> filter(term == "age") |> kable(digits = 4)
+
+log_model("p2_age", m_age, step = "P2 age shape", parent = "p2_team",
+          note = "quadratic age -> linear age")
+cmp_age <- compare_two("p2_team", "p2_age")
+kable(cmp_age$summary, digits = 4)
+kable(cmp_age$paired_t_test, digits = 5)
+```
+
+**Result:** Age matters: adding linear age gives F = 15.7, p < 0.001, BIC −10.6, and
+leave-one-out RMSE 0.1591 → 0.1563. Over the ages in the data, the decline is a
+straight line:
+
+- The residual-plus-component plot shows no bend.
+- Age² adds nothing (p = 0.55, BIC +5.7).
+- The quadratic's implied peak (14.9) lies below the youngest player.
+- The slope doesn't change at 25 (piecewise vs linear, p = 0.97).
+- The hinge ties with linear (BIC −251.40 vs −251.60, same RMSE), whatever the knot
+  from 24 to 28 (BIC −251.3 to −251.6).
+- Forwards and defencemen don't differ (age × position, p = 0.61).
+
+The age range explains this. Requiring three prior NHL seasons leaves few young
+players: 43 of 419 (10%) are 25 or younger, and only 8 are 23 or younger. Most players
+(82%) are 25–35, and 31 (7%) are over 35.
+
+**Meaning for the model:** Published aging curves rise into the mid-20s and then fall.
+This sample holds almost only the falling side: the rising part is missing because of
+how the sample is built, not because it isn't there. Within 25–35, the falling side
+is close to a straight line. With past production controlled for, each extra year of age lowers
+expected Game Score per game by about `r round(-coef(m_age)["age"], 3)`.
+The tests for a bend at 24–28 have little data before the knot, so their null results
+mean the bend is "not detectable here," not "absent." The model describes aging after
+the peak for players with at least three NHL seasons. It shouldn't be used for younger
+or less experienced players, or stretched far past 35, where the data is also thin. It
+probably understates the late-career decline, since players who decline sharply often
+fall below the games-played cutoff. Position-specific aging, expected from outside
+knowledge, can't be detected once past production is controlled for, so one age slope
+is used for all players.
+
+**Decision:** Replace `age + I(age^2)` with linear `age`; no age × position term.
+Model `p2_age` is the working model for the collinearity and lag-weight steps.
+
+```{r lock-in-age}
+# Lock in linear age (replaces age + age^2); no age x position term
+current_terms <- c(setdiff(current_terms, c("age", "I(age^2)")), "age")
+stopifnot(sum(grepl("age", current_terms)) == 1)
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+log_model("p2_age", m_cur, step = "P2 age shape", parent = "p2_team",
+          note = "quadratic age -> linear age")
+tidy(m_cur, conf.int = TRUE) |> filter(term == "age") |> kable(digits = 4)
+```
+
+## 6. Lag weights
+
+**Question:** Can one fixed weighting of the last three seasons be applied to every stat,
+in place of letting the model choose separate lag weights for each stat?
+
+**Why:** The working model gives each of the 8 stats its own three lag coefficients
+(24 terms). Three seasons of the same stat are strongly correlated, so these coefficients
+are unstable and hard to read: the model can spread one effect across the lags in many
+almost equivalent ways. One shared weighting turns each stat into a single weighted
+average of its last three seasons:
+
+- 24 lag terms become 8, which frees 16 degrees of freedom out of n = 419.
+- It should greatly reduce the collinearity among each stat's lags.
+- Each coefficient then means one thing: the effect of a player's recent level of that
+  stat.
+
+The cost is flexibility: a recent season may matter more for some stats (e.g. shots)
+than for others (e.g. goals, which are noisier). The weightings tested:
+
+- equal (1/1/1);
+- 5/4/3, the weights of the Marcel projection system;
+- 5/3/2 and 3/2/1, which favour recent seasons more.
+
+**Test:** For each weighting, replace all lags of all stats at once and compare with the free
+model:
+
+- partial F-test (the fixed weights are a restriction of the free model, so the models are
+  nested);
+- change in BIC;
+- leave-one-out RMSE.
+
+**What I'm looking for:** A weighting that fits about as well as the free lags (p > 0.05) with a
+lower BIC and no worse LOO RMSE. A 16-df restriction can fail the F-test while BIC and LOO RMSE
+still improve; if so, I go with prediction (LOO RMSE), since forecasting next season is the goal.
+If every weighting clearly predicts worse, I keep the free lags and test lag weights one stat
+at a time.
+
+```{r lag-weights}
+stats    <- unique(sub("_lag[123]$", "", grep("_lag[123]$", current_terms, value = TRUE)))
+all_lags <- paste0(rep(stats, each = 3), "_lag", 1:3)
+weights  <- list(`equal 1/1/1` = c(1, 1, 1), `Marcel 5/4/3` = c(5, 4, 3),
+                 `5/3/2` = c(5, 3, 2), `3/2/1` = c(3, 2, 1),
+                 `6/3/1` = c(6, 3, 1), `2/1/0` = c(2, 1, 0), `lag1 only` = c(1, 0, 0))
+
+# One weighted-average term per stat, e.g. I((5*goals_lag1 + 4*goals_lag2 + 3*goals_lag3) / 12)
+weighted_terms <- function(w) {
+  sprintf("I((%d*%s_lag1 + %d*%s_lag2 + %d*%s_lag3) / %d)",
+          w[1], stats, w[2], stats, w[3], stats, sum(w))
+}
+
+lag_fits <- map(weights, ~ lm(make_formula("gs_gp",
+                  c(setdiff(current_terms, all_lags), weighted_terms(.x))), data = train))
+
+bind_rows(
+  tibble(weights = "free (per stat)", n_coef = length(coef(m_cur)), F = NA, p_value = NA,
+         d_BIC = 0, loo_rmse = sqrt(mean(loo_resid(m_cur)^2))),
+  imap_dfr(lag_fits, function(m, name) {
+    a <- anova(m, m_cur)
+    tibble(weights = name, n_coef = length(coef(m)), F = a$F[2], p_value = a$`Pr(>F)`[2],
+           d_BIC = BIC(m) - BIC(m_cur), loo_rmse = sqrt(mean(loo_resid(m)^2)))
+  })
+) |>
+  kable(digits = 4)
+```
+
+**Result:** Replacing every stat's three lags with one weighted average cuts the model from
+29 to 13 coefficients (16 fewer):
+
+| Weights (lag 1/2/3) | F-test vs free lags | ΔBIC | LOO RMSE |
+|---|---|---|---|
+| Free (per stat)     | –                   | 0     | 0.1563 |
+| Equal 1/1/1         | p = 0.003           | −58.2 | 0.1563 |
+| Marcel 5/4/3        | p = 0.08            | −70.8 | 0.1540 |
+| 5/3/2               | p = 0.33            | −77.7 | 0.1526 |
+| 3/2/1               | p = 0.34            | −77.8 | 0.1526 |
+| **6/3/1**           | **p = 0.49**        | **−80.3** | **0.1521** |
+| 2/1/0               | p = 0.24            | −75.9 | 0.1529 |
+| Last season only    | p = 0.0001          | −48.9 | 0.1577 |
+
+The fit improves as recent seasons get more weight, peaks at 6/3/1 (0.6/0.3/0.1), and gets
+worse when the third season is dropped (2/1/0) or only last season is used. 6/3/1 fits as well
+as free lags (p = 0.49), lowers BIC by 80, and lowers LOO RMSE from 0.1563 to 0.1521.
+
+**Meaning for the model:** Letting each stat choose its own lag weights did not help. The 16
+extra coefficients fit noise: they make the model fit no better (F-test) and predict
+slightly worse (LOO RMSE). Last season matters most (about 60% of the weight) and the season
+before matters about half as much. Three seasons back adds only a little (10%), but enough that
+dropping it hurts. Equal weights lose information about recent form; last season alone is too
+noisy. One shared weighting works for all stats, so in this sample no stat needs its own
+recency pattern. Each stat is now one term: the player's recent level of that stat. This
+should also remove most of the collinearity among the lags, which the VIF check in the next
+section will confirm. The weights were chosen from 7 candidates on the training data. The top
+three (5/3/2, 3/2/1, 6/3/1) are nearly tied, so the exact weights matter much less than giving
+more weight to recent seasons. The 2025-26 holdout will give an honest check.
+
+**Decision:** Replace all per-stat lags with 6/3/1 weighted averages (13 coefficients).
+
+```{r lock-in-lags}
+# Lock in 6/3/1 weighted averages for every stat
+current_terms <- c(setdiff(current_terms, all_lags), weighted_terms(c(6, 3, 1)))
+stopifnot(!any(grepl("_lag[123]$", current_terms)))    # no raw lag terms left
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+log_model("p2_lags", m_cur, step = "P2 lag weights", parent = "p2_age",
+          note = "per-stat free lags -> shared 6/3/1 weighted averages")
+cmp_lags <- compare_two("p2_age", "p2_lags")
+kable(cmp_lags$summary, digits = 4)
+kable(cmp_lags$paired_t_test, digits = 5)
+```
+
+## 7. Collinearity
+
+**Question:** Now that each stat is a single weighted average, do any predictors overlap
+enough to make their coefficients unstable or misleading, and does any of them no longer
+earn its place?
+
+**Why:** Combining the lags removed the strongest source of collinearity: three seasons of
+the same stat. Different stats can still measure overlapping things:
+
+- goals and shots (players who shoot more score more);
+- primary assists and secondary assists;
+- on-ice Corsi % and on-ice xG % (both measure which way play goes while the player is on
+  the ice);
+- offensive-zone start % and the on-ice shares (sheltered players get better on-ice numbers).
+
+When predictors overlap, the model can't tell which one matters. Their coefficients get
+large standard errors and can even take the wrong sign. Prediction is usually unaffected,
+but the coefficients can't be interpreted, and the report has to interpret them.
+
+**Test:**
+
+- (a) Variance inflation factors (VIF) for every term.
+- (b) Pairs of predictors with |r| > 0.6.
+- (c) Coefficients with 95% CIs, checking each sign against hockey sense.
+- (d) Drop each stat term in turn: partial F-test, change in BIC, and leave-one-out RMSE.
+
+**What I'm looking for:**
+
+- **VIF:** below 5 is fine, 5–10 is worth a look, and above 10 is a problem.
+- **Signs:** a stat with a sign that makes no hockey sense, or a very wide CI, usually means
+  it is sharing an effect with a related stat.
+- **When to drop a term:** only if dropping it doesn't hurt the fit (p > 0.05, BIC drops,
+  LOO RMSE no worse).
+- **When to keep a term:** if both overlapping stats add information, keep both and note
+  that their individual coefficients should be read together, not separately.
+
+```{r collinearity}
+# Short names for the weighted-average terms, e.g. "goals (6/3/1)"
+short <- function(x) sub("^I\\(\\(6\\*(.+)_lag1.*$", "\\1 (6/3/1)", x)
+
+# (a) VIF (GVIF^(1/(2*Df)) squared if any factor has more than 2 levels)
+v <- car::vif(m_cur)
+if (is.matrix(v)) v <- v[, "GVIF^(1/(2*Df))"]^2
+tibble(term = short(names(v)), vif = v) |> arrange(desc(vif)) |> kable(digits = 2)
+
+# (b) Strongly correlated pairs of predictors
+X  <- model.matrix(m_cur)[, -1]
+colnames(X) <- short(colnames(X))
+cm <- cor(X)
+as_tibble(as.table(cm), .name_repair = ~ c("term_1", "term_2", "r")) |>
+  filter(as.character(term_1) < as.character(term_2), abs(r) > 0.6) |>
+  arrange(desc(abs(r))) |>
+  kable(digits = 3)
+
+# (c) Coefficients: check signs and CI widths
+tidy(m_cur, conf.int = TRUE) |>
+  mutate(term = short(term)) |>
+  kable(digits = 4)
+
+# (d) Does each stat still earn its place?
+stat_terms <- grep("_lag1", current_terms, value = TRUE)
+map_dfr(stat_terms, function(t) {
+  m <- lm(make_formula("gs_gp", setdiff(current_terms, t)), data = train)
+  a <- anova(m, m_cur)
+  tibble(dropped = short(t), F = a$F[2], p_value = a$`Pr(>F)`[2],
+         d_BIC = BIC(m) - BIC(m_cur), loo_rmse = sqrt(mean(loo_resid(m)^2)))
+}) |>
+  arrange(p_value) |>
+  kable(digits = 4)
+```
+
+**Result:** Combining the lags left one serious overlap: on-ice Corsi % and on-ice xG %
+(r = 0.957; VIF 15.8 and 12.3, the only terms above 10). The other overlaps are moderate
+(goals and shots, r = 0.87, VIF 7.8 and 6.4; Corsi % and OZ start %, r = 0.85; all other
+VIFs below 5). The xG % coefficient has the wrong sign (−0.64, 95% CI −1.34 to 0.06), and xG %
+is the only stat that doesn't earn its place: dropping it gives p = 0.074 and lowers BIC by 2.7,
+while LOO RMSE barely changes (0.1521 → 0.1523). Every other stat clearly earns its place
+(p ≤ 0.005, BIC rises when it is dropped). OZ start % is negative (−0.33): holding Corsi fixed,
+players with more offensive-zone starts produce less than their on-ice numbers suggest.
+
+**Meaning for the model:** Corsi % and xG % measure the same thing, which way play goes while
+the player is on the ice, and the model can't separate them. xG %'s negative sign only
+reflects that overlap: it isn't a real effect. Corsi % is the better one to keep. It counts
+every shot attempt, so it rests on more events and is more stable from season to season; it
+is also the strongest term in the model (F = 25.7). Goals and shots overlap but each adds its
+own information (scoring talent beyond volume), so both stay, and their coefficients should be
+read together. The negative OZ start % term adjusts Corsi % for deployment: sheltered players
+get inflated on-ice numbers, so that part of their Corsi is discounted.
+
+**Decision:** Drop on-ice xG %. Keep all other terms; recheck the VIFs after the drop.
+
+```{r drop-xg}
+current_terms <- setdiff(current_terms, grep("oi_xg_pct", current_terms, value = TRUE))
+stopifnot(!any(grepl("xg", current_terms)))
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+m_cur <- lm(make_formula("gs_gp", current_terms), data = train)
+log_model("p2_collin", m_cur, step = "P2 collinearity", parent = "p2_lags",
+          note = "drop on-ice xG% (r = 0.96 with Corsi%, wrong sign)")
+
+# VIFs after the drop: Corsi % should fall well below 10
+v <- car::vif(m_cur)
+tibble(term = short(names(v)), vif = v) |> arrange(desc(vif)) |> kable(digits = 2)
+
+# Recheck: does every remaining stat still earn its place?
+map_dfr(grep("_lag1", current_terms, value = TRUE), function(t) {
+  m <- lm(make_formula("gs_gp", setdiff(current_terms, t)), data = train)
+  a <- anova(m, m_cur)
+  tibble(dropped = short(t), F = a$F[2], p_value = a$`Pr(>F)`[2],
+         d_BIC = BIC(m) - BIC(m_cur))
+}) |> arrange(p_value) |> kable(digits = 4)
+
+tidy(m_cur, conf.int = TRUE) |> mutate(term = short(term)) |> kable(digits = 4)
+```
+**After dropping xG %:** All VIFs are below 10. On-ice Corsi % fell from 15.8 to 5.2 once its
+near-duplicate was removed. Goals (7.7) and shots (6.2) remain moderately overlapping, but each
+clearly adds information (dropping either raises BIC), so both stay; their coefficients reflect
+scoring rate and shot volume together and should be read as a pair. Every remaining stat still
+earns its place in the drop-one tests.
+
+**Decision:** Final collinearity model `p2_collin`: 6/3/1 weighted averages of primary assists,
+secondary assists, goals, shots, on-ice Corsi %, OZ start % and net penalties, plus age (linear),
+position, changed team, and new team points %: 12 coefficients including the intercept.
+
+```{r name-weighted}
+# Build the 6/3/1 averages as named columns (e.g. goals_w) on the full data
+stats_w <- sub("^I\\(\\(6 ?\\* ?([a-z0-9_]+)_lag1.*$", "\\1",
+               grep("_lag1", current_terms, value = TRUE))
+for (s in stats_w) {
+  d[[paste0(s, "_w")]] <- (6 * d[[paste0(s, "_lag1")]] + 3 * d[[paste0(s, "_lag2")]] +
+                           d[[paste0(s, "_lag3")]]) / 10
+}
+train <- filter(d, target_season == "2024-25")
+
+current_terms <- c(setdiff(current_terms, grep("_lag1", current_terms, value = TRUE)),
+                   paste0(stats_w, "_w"))
+m_named <- lm(make_formula("gs_gp", current_terms), data = train)
+stopifnot(isTRUE(all.equal(unname(fitted(m_named)), unname(fitted(m_cur)))))  # same model
+m_cur <- m_named
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+```
+
+## 8. Shape of each predictor
+
+**Question:** Does each numeric predictor have a straight-line effect, or does one need a
+curve? And does any predictor left out of the model become useful once a curve is allowed?
+
+**Why:** Every predictor so far enters as a straight line, so each extra unit is assumed to
+have the same effect at every level. That may not hold. Goal scoring may have diminishing
+returns at the top. Corsi % or team strength may matter more at the extremes than near
+average. A curve the model misses ends up in the residuals, where it can pass for an
+interaction. Settling the shapes first keeps the interaction tests (Section 9) honest. Some
+predictors left out earlier, such as power-play share, ice time and games played, may also
+have been excluded only because a straight line was forced on them.
+
+**Test:**
+
+- (a) Residual-plus-component plots for every numeric predictor (Week 07).
+- (b) Spline screen: replace each predictor with a natural spline (3 df), which can follow
+  any smooth curve. The straight line is a special case of the spline, so a partial F-test
+  is valid. Also BIC and LOO RMSE, with a Bonferroni correction for the number of
+  predictors.
+- (c) For any flagged predictor only, Box-Tidwell and a comparison of simple forms
+  (squared, square root, log, hinge).
+- (d) Left-out predictors: plots against the current model's residuals, then linear and
+  spline tests, with a Bonferroni correction.
+
+**What I'm looking for:**
+
+- **Flag a curve:** Bonferroni-adjusted spline p < 0.05, BIC drops, and the plot shows a
+  bend across the bulk of the data, not just a few points at the edges.
+- **Choose a form:** use the simplest one that captures the curve; keep a spline only if
+  no simple form does.
+- **Add a left-out predictor:** Bonferroni-adjusted p < 0.05, BIC drops, and LOO RMSE
+  improves.
+- **Default:** straight lines and no new terms.
+
+### 8a. Residual-plus-component plots
+
+```{r shape-crplots, fig.width = 10, fig.height = 9}
+num_terms <- setdiff(current_terms, c("changed_team", "pos_group"))
+num_terms                                                   # check: 9 numeric predictors
+
+car::crPlots(m_cur, terms = as.formula(paste("~", paste(num_terms, collapse = " + "))),
+             layout = c(3, 3), ask = FALSE, main = "")
+```
+
+**Result (8a):** Most predictors look linear: for age, shots, on-ice Corsi %, OZ start % and
+goals, the smoothed line stays on the straight-line fit. Notably, there is no sign of diminishing returns for goals or shots at the high end. Three plots show mild bends:
+
+- **Primary assists:** the line steepens above about 0.35 per game, so elite playmakers produce more than a straight line predicts.
+- **New team points %:** the line levels off above about .600.
+- **Secondary assists:** a small upturn at the high end.
+
+In all three, the bend rests on few players at the extremes, so they go to the formal spline
+test in 8b and are not treated as curves yet.
+
+### 8b. Spline screen
+
+```{r shape-spline}
+library(splines)
+base_loo <- sqrt(mean(loo_resid(m_cur)^2))
+
+spline_screen <- map_dfr(num_terms, function(t) {
+  m_ns <- lm(make_formula("gs_gp", c(setdiff(current_terms, t), sprintf("ns(%s, df = 3)", t))),
+             data = train)
+  a <- anova(m_cur, m_ns)                                  # straight line is nested in the spline
+  tibble(term = t, F = a$F[2], p_value = a$`Pr(>F)`[2],
+         p_bonf = pmin(a$`Pr(>F)`[2] * length(num_terms), 1),
+         d_BIC = BIC(m_ns) - BIC(m_cur),
+         loo_rmse = sqrt(mean(loo_resid(m_ns)^2)), base_loo = base_loo)
+}) |> arrange(p_value)
+kable(spline_screen, digits = 4)
+```
+
+**Result (8b):** No predictor needs a curve. Every spline fails the Bonferroni-corrected test
+(all adjusted p ≥ 0.47) and raises BIC by 6–12. The closest is new team points % (raw p = 0.052,
+BIC +6.0, LOO RMSE 0.1523 → 0.1519), matching the slight levelling-off above .600 in its plot,
+but the evidence is too weak to act on. The mild bends in primary and secondary assists are
+not supported (p = 0.17 and 0.41).
+
+**8c (choosing a form):** Skipped: no predictor was flagged in 8b.
+
+### 8d. Left-out predictors
+
+```{r shape-left-out, fig.width = 10, fig.height = 6}
+# Left-out numeric predictors, each as a 6/3/1 average where it has lags
+candidates <- c("pp_share", "pk_share", "toi", "blocks", "xg", "net_fo", "gp_3yr")
+
+for (s in candidates) {
+  if (paste0(s, "_lag1") %in% names(d) && !paste0(s, "_w") %in% names(d)) {
+    d[[paste0(s, "_w")]] <- (6 * d[[paste0(s, "_lag1")]] + 3 * d[[paste0(s, "_lag2")]] +
+                             d[[paste0(s, "_lag3")]]) / 10
+  }
+}
+train <- filter(d, target_season == "2024-25")
+cand_cols <- ifelse(paste0(candidates, "_w") %in% names(train), paste0(candidates, "_w"), candidates)
+
+missing <- cand_cols[!cand_cols %in% names(train)]
+if (length(missing) > 0) stop("Not in data: ", paste(missing, collapse = ", "))
+
+# Does anything left out explain what the current model misses?
+train |>
+  mutate(resid = resid(m_cur)) |>
+  pivot_longer(all_of(cand_cols), names_to = "candidate", values_to = "value") |>
+  ggplot(aes(value, resid)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "loess", se = TRUE) +
+  geom_hline(yintercept = 0, linetype = 2) +
+  facet_wrap(~ candidate, scales = "free_x") +
+  labs(y = "Residual from current model")
+
+# Linear and spline tests, Bonferroni-corrected for the number screened
+k <- length(cand_cols)
+map_dfr(cand_cols, function(t) {
+  m_lin <- lm(make_formula("gs_gp", c(current_terms, t)), data = train)
+  m_ns  <- lm(make_formula("gs_gp", c(current_terms, sprintf("ns(%s, df = 3)", t))), data = train)
+  tibble(candidate  = t,
+         lin_coef   = coef(m_lin)[t],
+         lin_p_bonf = pmin(anova(m_cur, m_lin)$`Pr(>F)`[2] * k, 1),
+         lin_dBIC   = BIC(m_lin) - BIC(m_cur),
+         lin_loo    = sqrt(mean(loo_resid(m_lin)^2)),
+         ns_p_bonf  = pmin(anova(m_cur, m_ns)$`Pr(>F)`[2] * k, 1),
+         ns_dBIC    = BIC(m_ns) - BIC(m_cur),
+         ns_loo     = sqrt(mean(loo_resid(m_ns)^2)))
+}) |>
+  mutate(base_loo = base_loo) |>
+  arrange(lin_p_bonf) |>
+  kable(digits = 4)
+```
+**Result (8d):** None of the seven left-out predictors earns its way back in, in any shape.
+Their residual plots are flat, and every one fails even the unadjusted test (raw p from 0.051 for
+net faceoffs to > 0.14; Bonferroni-adjusted p ≥ 0.36), with BIC rising by 2.1–6.0. Splines are
+worse for all seven (BIC +13 to +18), so no transformation rescues any of them. The largest gain
+in LOO RMSE is 0.0003 (ice time).
+
+**8e:** No change to the model; `p2_collin` remains the working model.
+
+**Meaning for the model:** The straight-line model holds: none of the nine predictors in the
+model needs a curve, and none of the seven left out becomes useful with a shape of its own. These
+stats were first rejected in Pass 1 as three free lags (3 df each); here they had a fairer test
+as single 6/3/1 averages (1 df), with curves allowed, and still add nothing.
+
+- **Power-play share and ice time** matter only through the production they create (goals and
+  assists), which the model already measures. Power-play share even takes a negative sign, the
+  same overlap pattern seen with xG % in Section 7.
+- **Net faceoffs** are the one part of Game Score not otherwise in the model, and they come
+  closest (p = 0.051). But their estimated effect (0.026 per net faceoff) is about 2.6 times
+  Game Score's direct credit (0.01), so the term would partly stand in for the top-line roles
+  that good faceoff centres get, not just faceoffs. Not added.
+- **Games played** (durability) has no relationship with next season's output, consistent with
+  injuries being largely random (Pass 1: season-to-season r = 0.20).
+
+**Decision:** Keep `p2_collin` unchanged: all predictors linear; no left-out predictor added.
+Game Score lags remain excluded by design (benchmark only; they are a weighted sum of stats
+already in the model).
+
+## 9. Additional checks on earlier exclusions
+
+**Question:** Were any useful predictors lost because of how the data was built, not
+because they were tested and rejected?
+
+**Why:** Sections 5–8 tested everything left in the dataset. Three earlier design choices
+were never tested directly:
+
+- On-ice goal counts were dropped when the dataset was built.
+- The 6/3/1 lag weights ignore how many games each season contains.
+- Off-ice team context was dropped as "covered by team tier", and tier has since been
+  replaced.
+
+Each could be hiding real information.
+
+**Test:**
+
+- (a) On-ice goal luck (planned), with on-ice goal share for comparison.
+- (b) The 6/3/1 averages weighted by games played in each season.
+- (c) Relative Corsi % (the player's on-ice Corsi % minus his team's Corsi % with him off
+  the ice), as a replacement for raw on-ice Corsi % and as an addition to it.
+
+**What I'm looking for:**
+
+- **(a) and the addition in (c):** keep only if p < 0.05, BIC drops, and the sign makes hockey
+  sense.
+- **(b) and the replacement in (c):** these models have the same number of coefficients and
+  aren't nested, so switch only if BIC and leave-one-out RMSE both improve.
+
+### 9.0 Build the new columns
+
+The new columns come from `model_data_wide.csv`, which still holds the raw on-ice goal and
+off-ice shot counts. The check at the end confirms the join kept the same 419 training rows
+in the same order.
+
+```{r extra-cols}
+w631 <- function(x1, x2, x3) (6 * x1 + 3 * x2 + x3) / 10
+
+w <- read_csv(here("data/processed/model_data_wide.csv"), show_col_types = FALSE)
+extra <- tibble(playerId = w$playerId,
+                target_season = if_else(w$target_season == 2024, "2024-25", "2025-26"))
+for (k in 1:3) {
+  gf <- w[[paste0("OnIce_F_goals_", k)]];         ga <- w[[paste0("OnIce_A_goals_", k)]]
+  of <- w[[paste0("OffIce_F_shotAttempts_", k)]]; oa <- w[[paste0("OffIce_A_shotAttempts_", k)]]
+  extra[[paste0("gf_pct_lag", k)]]        <- gf / (gf + ga)   # on-ice goal share
+  extra[[paste0("off_corsi_pct_lag", k)]] <- of / (of + oa)   # team's Corsi % with player off ice
+}
+new_cols <- setdiff(names(extra), c("playerId", "target_season"))
+
+d <- d |>
+  select(-any_of(new_cols)) |>                                # safe to re-run
+  mutate(target_season = as.character(target_season)) |>
+  left_join(extra, by = c("playerId", "target_season")) |>
+  mutate(target_season = factor(target_season, levels = c("2024-25", "2025-26")),
+         gf_pct_w    = w631(gf_pct_lag1, gf_pct_lag2, gf_pct_lag3),
+         gf_luck_w   = w631(gf_pct_lag1 - oi_xg_pct_lag1, gf_pct_lag2 - oi_xg_pct_lag2,
+                            gf_pct_lag3 - oi_xg_pct_lag3),
+         rel_corsi_w = w631(oi_corsi_pct_lag1 - off_corsi_pct_lag1,
+                            oi_corsi_pct_lag2 - off_corsi_pct_lag2,
+                            oi_corsi_pct_lag3 - off_corsi_pct_lag3))
+stopifnot(!anyNA(d[c(new_cols, "gf_pct_w", "gf_luck_w", "rel_corsi_w")]))
+
+train <- filter(d, target_season == "2024-25")
+stopifnot(nrow(train) == 419,                                 # join kept rows and order
+          isTRUE(all.equal(unname(fitted(lm(make_formula("gs_gp", current_terms), data = train))),
+                           unname(fitted(m_cur)))))
+
+# Helper: add one term to the current model
+add_test <- function(t) {
+  m <- lm(make_formula("gs_gp", c(current_terms, t)), data = train)
+  tibble(term = t, coef = coef(m)[t], p_value = anova(m_cur, m)$`Pr(>F)`[2],
+         d_BIC = BIC(m) - BIC(m_cur), loo_rmse = sqrt(mean(loo_resid(m)^2)),
+         base_loo = sqrt(mean(loo_resid(m_cur)^2)))
+}
+```
+
+### 9a. On-ice goal luck
+
+**Rationale:** On-ice goals for and against are part of Game Score (±0.15 per goal), but the
+dataset dropped them as "summarised by the on-ice share columns". Those columns are all
+shot shares (Corsi, Fenwick, xG). Goal share also depends on whether shots go in at both
+ends, which is mostly shooting and goaltending luck that doesn't repeat. On-ice goal share
+minus on-ice xG share measures that luck. A player whose on-ice goals ran ahead of expected
+should fall back next season, so the expected sign is **negative**. This is the planned
+test. Goal share itself is shown for comparison only.
+
+```{r gf-luck}
+map_dfr(c("gf_luck_w", "gf_pct_w"), add_test) |> kable(digits = 4)
+```
+**Result (9a):** The planned luck term (on-ice goal share minus xG share) has the expected
+negative sign (−0.50, p = 0.031) but raises BIC by 1.2, so it fails the rule. On-ice goal share
+itself passes: −0.51, p = 0.0067 (0.013 after a Bonferroni correction for testing two versions),
+BIC −1.6, and LOO RMSE 0.1523 → 0.1513, the largest gain of any check in Sections 8–9.
+
+### 9b. Weighting by games played
+
+**Rationale:** The 6/3/1 averages give each season a fixed weight, so a 20-game season counts as
+much as an 82-game one, even though rates from 20 games are much noisier. The pooled
+columns in the original dataset were weighted by games played for this reason. Here each
+season's weight becomes recency × games played (6·gp₁, 3·gp₂, 1·gp₃), applied to all seven
+stats at once. This mostly changes things for players with an injury-shortened season.
+
+```{r gp-weighted}
+stat_terms <- grep("_w$", current_terms, value = TRUE)        # the 7 stat averages in the model
+
+for (s in sub("_w$", "", stat_terms)) {
+  num <- 6 * d$gp_lag1 * d[[paste0(s, "_lag1")]] + 3 * d$gp_lag2 * d[[paste0(s, "_lag2")]] +
+             d$gp_lag3 * d[[paste0(s, "_lag3")]]
+  d[[paste0(s, "_wg")]] <- num / (6 * d$gp_lag1 + 3 * d$gp_lag2 + d$gp_lag3)
+}
+train <- filter(d, target_season == "2024-25")
+
+m_gp <- lm(make_formula("gs_gp", c(setdiff(current_terms, stat_terms),
+                                   sub("_w$", "_wg", stat_terms))), data = train)
+
+tibble(model    = c("6/3/1", "6/3/1 x games played"),
+       adj_r2   = c(summary(m_cur)$adj.r.squared, summary(m_gp)$adj.r.squared),
+       BIC      = c(BIC(m_cur), BIC(m_gp)),
+       loo_rmse = c(sqrt(mean(loo_resid(m_cur)^2)), sqrt(mean(loo_resid(m_gp)^2)))) |>
+  kable(digits = 4)
+t.test(loo_resid(m_cur)^2, loo_resid(m_gp)^2, paired = TRUE)$p.value   # same players, better?
+```
+**Result (9b):** Weighting each season by recency × games played slightly improves the fit: BIC
+−1.2, LOO RMSE 0.1523 → 0.1521, adjusted R² 0.7940 → 0.7946. Both measures improve, which meets
+the rule for this non-nested comparison, but the gain is small.
+
+### 9c. Relative Corsi %
+
+**Rationale:** Raw on-ice Corsi % mixes the player's own impact with the strength of the team
+around him. Off-ice data was dropped as "covered by team tier", but tier is gone, and
+`team_pt_pct` describes the player's **new** team, not the team where his Corsi was
+recorded. Relative Corsi % (on-ice minus off-ice) measures the player against his own
+teammates, which may be the cleaner measure of individual impact. It's tested two ways:
+
+- **as a replacement** for raw Corsi %: same number of coefficients, so BIC and LOO RMSE;
+- **as an addition**: a partial F-test. Because relative Corsi is raw Corsi minus the team's
+  off-ice Corsi, this asks whether the old team's shot share without the player adds
+  anything.
+
+```{r rel-corsi}
+m_rel <- lm(make_formula("gs_gp", c(setdiff(current_terms, "oi_corsi_pct_w"), "rel_corsi_w")),
+            data = train)
+cor(train$oi_corsi_pct_w, train$rel_corsi_w)                  # how different are they?
+
+tibble(model    = c("raw Corsi % (current)", "relative Corsi % (swap)"),
+       BIC      = c(BIC(m_cur), BIC(m_rel)),
+       loo_rmse = c(sqrt(mean(loo_resid(m_cur)^2)), sqrt(mean(loo_resid(m_rel)^2)))) |>
+  kable(digits = 4)
+
+add_test("rel_corsi_w") |> kable(digits = 4)                  # as an addition
+```
+**Result (9c):** Relative Corsi % is much worse as a replacement for raw Corsi % (BIC +29.8,
+LOO RMSE 0.1523 → 0.1579) and adds nothing as an addition (p = 0.76, BIC +5.9).
+
+```{r lock-in-extra}
+# Goal share, weighted the same way as the other stats (6/3/1 x games played)
+d$gf_pct_wg <- (6 * d$gp_lag1 * d$gf_pct_lag1 + 3 * d$gp_lag2 * d$gf_pct_lag2 +
+                    d$gp_lag3 * d$gf_pct_lag3) / (6 * d$gp_lag1 + 3 * d$gp_lag2 + d$gp_lag3)
+train <- filter(d, target_season == "2024-25")
+
+new_terms <- c(setdiff(current_terms, stat_terms), sub("_w$", "_wg", stat_terms), "gf_pct_wg")
+m_new <- lm(make_formula("gs_gp", new_terms), data = train)
+
+anova(m_gp, m_new)                                            # goal share still adds, given 9b?
+tidy(m_new, conf.int = TRUE) |> filter(term == "gf_pct_wg") |> kable(digits = 4)
+car::vif(m_new) |> sort(decreasing = TRUE) |> round(2)
+
+current_terms <- new_terms
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+m_cur <- m_new
+log_model("p2_extra", m_cur, step = "P2 extra checks", parent = "p2_collin",
+          note = "6/3/1 x games played weights; + on-ice goal share")
+cmp_extra <- compare_two("p2_collin", "p2_extra")
+kable(cmp_extra$summary, digits = 4)
+kable(cmp_extra$paired_t_test, digits = 5)
+```
+**Result (9d):** With games-played weights and goal share together, goal share still adds
+information (F = 6.56, p = 0.011) with a negative coefficient. All VIFs stay below 10: goals 8.2,
+Corsi % 7.2 (up from 5.2, because goal share and shot share overlap), goal share 5.1. Against
+`p2_collin`, the new model `p2_extra` raises adjusted R² from 0.7940 to 0.7973, lowers BIC by
+1.8, and lowers LOO RMSE from 0.1523 to 0.1512. The paired t-test on each player's LOO error is
+not significant (p = __), so the gain is consistent but small.
+
+**Meaning for the model:**
+
+- **On-ice goal share:** With Corsi % held fixed, a higher on-ice goal share means more of the
+  player's shots, and his teammates', went in than his shot share would predict. That's mostly
+  shooting and goaltending luck, which doesn't repeat, so the negative sign fits: goals and
+  assists from a lucky season overstate a player's ability, and this term corrects for it. Goal
+  share does this more cleanly than the luck term, because it doesn't bring back xG %, which was
+  dropped for overlapping with Corsi % (Section 7). The data build had dropped on-ice goals as
+  "summarised by the shot shares"; this check shows they carry separate information.
+- **Games-played weighting:** Seasons cut short by injury now get less weight, as the original
+  pooled columns did. The gain is small, but it's the more principled weighting.
+- **Raw vs relative Corsi %:** Raw Corsi % wins overall because, for most players, team context
+  carries over: two-thirds of the sample stayed on the same team, so their team's shot share is
+  part of what predicts next season. That reasoning shouldn't hold for players who moved. Whether
+  the old team's context stops mattering after a move is tested as an interaction in Section 10.
+
+Both changes are small improvements, kept mainly because each has a clear hockey rationale,
+not because either sharply improves prediction on its own.
+
+**Decision:** Weight all stats by 6/3/1 × games played; add on-ice goal share (`gf_pct_wg`);
+keep raw Corsi %. New working model: `p2_extra`.
+
+## Save the working model for the next notebook
+
+The working model uses columns built in this notebook (6/3/1 × games-played averages, on-ice
+goal share), so the data is saved with them, for both seasons, so the 2025-26 holdout has
+them too.
+
+```{r save-final}
+# Off-ice Corsi %, weighted like the other stats (needed for the Section 10 Corsi split test)
+d$off_corsi_pct_wg <- (6 * d$gp_lag1 * d$off_corsi_pct_lag1 + 3 * d$gp_lag2 * d$off_corsi_pct_lag2 +
+                           d$gp_lag3 * d$off_corsi_pct_lag3) / (6 * d$gp_lag1 + 3 * d$gp_lag2 + d$gp_lag3)
+
+stopifnot(all(current_terms %in% names(d)),               # every model term is a column
+          !anyNA(d[c(current_terms, "off_corsi_pct_wg")]))
+
+write_csv(d, here("data/processed/model_data_p2_final.csv"))
+writeLines(current_terms, here("output/specs/current_terms.txt"))
+
+# Final Pass 2 model, for the record
+tidy(m_cur, conf.int = TRUE) |> kable(digits = 4)
+```
