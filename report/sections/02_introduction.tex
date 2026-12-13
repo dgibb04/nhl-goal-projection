@@ -1,7 +1,29 @@
 % General instructions. Allow about 0.5 page.
 \section{Introduction}\label{sec:introduction}
 
-\draftnote{Motivation.}{Explain why an estimate of next-season performance
-would help with roster decisions. Define what Game Score per game represents
-and ask whether recent component statistics and team context improve on the
-simple benchmark of last season's Game Score.}
+NHL teams weigh what they expect a player to produce when negotiating
+contracts, making trades and assigning lineup roles. Projecting next season
+is difficult. Shooting luck can inflate or deflate a player's scoring in any
+one season, players may improve as they approach their prime and decline as
+they age, and moving to a new team can change a player's linemates, ice time
+and role. A useful projection identifies which parts of past performance are
+likely to carry forward. For example, a high shot total may help predict future
+scoring.
+
+The simplest benchmark assumes that a player will repeat last season.
+Projection systems can also average several past seasons, giving more weight
+to recent performance. For example, Tom Tango's Marcel system weights a
+baseball hitter's last three seasons 5/4/3 from newest to oldest~\cite{tango2003marcel}.
+The analysis asks whether the components of a skater's output, including
+goals, assists, shots, on-ice shot share and penalty differential, together
+with age, position and team context, can predict next season's Game Score
+per game more accurately than last season's Game Score alone.
+
+To answer that question, the study compares ways to weight past seasons,
+evaluates the component-based regression against last-season benchmarks
+and assesses how much information team context adds.
+Section~\ref{sec:data} describes the data and exploratory analysis.
+Section~\ref{sec:building} builds and selects the model, and
+Section~\ref{sec:validation} checks its assumptions and evaluates it on a
+held-out season. Section~\ref{sec:interpretation} interprets the final fit,
+and Section~\ref{sec:conclusion} discusses limitations and next steps.

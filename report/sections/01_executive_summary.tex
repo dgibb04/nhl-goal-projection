@@ -9,20 +9,20 @@ weighted contributions into a measure on a scale comparable to points.
 Dividing a skater's season Game Score by games played gives the response
 used in this study.
 
-We ask whether a skater's previous three seasons and team context can
-predict his Game Score per game the following season. We joined MoneyPuck
-skater season summaries from 2021--22 through 2025--26~\cite{moneypuck}
-to NHL standings~\cite{nhlstandings}, producing 840 player-seasons from
-476 distinct skaters. We developed a multiple linear regression on
-2024--25 and evaluated it on the 2025--26 holdout.
+This study examines whether a skater's previous three seasons and team
+context can predict his Game Score per game the following season.
+MoneyPuck skater season summaries from 2021--22 through
+2025--26~\cite{moneypuck} were joined to NHL standings~\cite{nhlstandings},
+producing 840 player-seasons from 476 distinct skaters. A multiple linear
+regression was developed on 2024--25 and evaluated on the 2025--26 holdout.
 
 \begin{enumerate}
   \setlength{\itemsep}{0.3em}
   \item \textbf{The model improved on both last-season benchmarks.}
     Holdout $R^2$ was 0.767 and RMSE was 0.160 Game Score per game, about
-    6\% lower than either carrying last season's score forward or regressing
-    on it. A paired comparison of squared errors against the benchmark
-    regression gave $p=0.025$ (Section~\ref{sec:validation}).
+    6\% lower than the carry-forward benchmark and the last-season
+    regression. A paired comparison of squared errors against the
+    last-season regression gave $p=0.025$ (Section~\ref{sec:validation}).
 
   \item \textbf{Recent seasons carried more predictive information.}
     Across seven weighting schemes, 6/3/1 from newest to oldest gave the

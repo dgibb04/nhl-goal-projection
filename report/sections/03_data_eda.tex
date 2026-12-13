@@ -1,11 +1,48 @@
 % Rubric B. Allow 1--1.5 pages. Start with analysis/02_modelling.Rmd.
 \section{Data Description and Exploratory Analysis}\label{sec:data}
 
-\draftnote{Sources and sample.}{Cite MoneyPuck skater season
-summaries~\cite{moneypuck} and NHL standings~\cite{nhlstandings}. Explain the
-three lag seasons, the 40-game target-season minimum, the 20-game minimum in
-each lag season, and the 419/421 chronological split. Define team points
-percentage using prior standings for the team recorded in the target season.}
+\subsection{Data sources and sample construction}\label{sec:data-construction}
+
+The analysis uses three public data inputs. MoneyPuck.com provides the
+skater summaries for 2021--22 through 2025--26 under \emph{Season Level
+Data} on its downloads page~\cite{moneypuck}. The same page links to a
+\href{https://moneypuck.com/moneypuck/playerData/playerBios/allPlayersLookup.csv}{player lookup file}
+under \emph{Player Biography Data}. Birth date (for age) and shooting hand
+were taken from that file. Missing values were entered by hand for four qualifying
+skaters. Final regular-season standings came from the NHL Web
+API~\cite{nhlstandings}. The project keeps the five skater CSVs,
+\path{allPlayersLookup.csv}, the MoneyPuck data dictionary and the
+\path{standings.csv} snapshot in \path{data/raw/}. Appendix~\ref{app:reproduction}
+describes how to build the modelling data from these files.
+
+Each observation is one skater in one target season, $t$. Performance
+predictors use the three preceding seasons, $t-1$, $t-2$ and $t-3$.
+Age is measured on October 1 of the target season. Target-season game
+records supply Game Score per game as the response, the recorded team
+for the team variables, and games played for the eligibility filter.
+Skaters had to play at least 40 games in the target season and at least
+20 in each preceding season so the per-game rates were based on a
+reasonable number of games. The resulting dataset contains 840
+player-seasons from 476 skaters. There are 419 observations for
+2024--25 and 421 for 2025--26, with 364 skaters appearing in both seasons.
+
+Each raw skater file contains 154 columns. Exact duplicates, algebraically
+redundant measures, zero-variance columns and statistics recorded
+inconsistently across arenas, including hits, takeaways and giveaways,
+were screened out. For example, total shot attempts can be reconstructed
+from shots on goal, missed shots and blocked shots. Retained event counts
+were converted to per-game rates within each season so skaters with
+different numbers of games could be compared. On-ice shot and goal shares
+were calculated from raw counts to avoid rounding in the supplied share
+columns.
+
+Team strength is the recorded target-season team's points percentage in
+the previous season's standings. A team change occurs when that team
+differs from the skater's recorded team in season $t-1$, with Arizona
+and Utah treated as the same franchise for the relocation. Traded
+skaters appear once per season under their last team. As a result,
+team assignment can reflect a midseason trade, and the holdout
+evaluation is conditional on that recorded assignment.
 
 \draftnote{Variables and summaries.}{Use a compact table with units and
 definitions for the response and the final predictors. Summarize the response

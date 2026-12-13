@@ -1,16 +1,103 @@
 % Rubric E. Allow 1.5--2 pages. Use the computed chunks in analysis/05 and 06.
 \section{Model Diagnostics and Validation}\label{sec:validation}
 
-\draftnote{Residuals and influence.}{Combine residuals versus fitted,
-Q--Q and scale--location plots into one figure. Describe the mild
-non-constant variance, the Box--Cox comparison on the original response
-scale, and the HC3 sensitivity check in the training fit. Summarize the
-Cook's distance refit and give a short assessment of model adequacy.}
+\subsection{Residuals and response scale}
 
-\draftnote{Holdout.}{Use Table~\ref{tab:holdout} as the comparison with
-the recorded 2025--26 outcomes. Summarize paired errors and one meaningful
-subgroup result. Describe the evaluation as conditional on observed team
-assignment because the recorded team can reflect a midseason trade.}
+The 2024--25 residuals show little systematic curvature, and the normal
+Q--Q plot is approximately linear through most of the distribution, with
+some departure in the upper tail (Figure~\ref{fig:residual-diagnostics}).
+Residuals are more tightly spread near low fitted values. The
+non-constant variance score test against fitted values gave $p=0.013$.
+The smoothed absolute residual rose from about 0.08 near a fitted
+score of zero to 0.13 near 0.5, with no continued widening at higher
+fitted scores. The concentration of low observed scores near zero
+limits the size of overpredictions at that end of the range.
+Tests against target-season games played ($p=0.217$) and position group
+($p=0.575$) gave little evidence of differences in spread.
+
+% Figure from the residual-plots chunk of analysis/05_pass4_diagnostics.Rmd.
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.61\linewidth]{residual-diagnostics.png}
+  \caption{Training diagnostics for the selected model. The scale--location
+    plot shows narrower residual spread at low fitted values.}
+  \label{fig:residual-diagnostics}
+\end{figure}
+
+The response was shifted by 0.10 before the Box--Cox analysis to ensure
+positive values. The estimated power was 0.72 (95\% profile interval
+0.62--0.83). A power of 0.75 reduced the variance pattern ($p=0.748$ in
+the same score test). After back-transformation, LOO RMSE was 0.1516,
+compared with 0.1512 on the original response. The original scale was
+retained for interpretation and its slightly lower error. All training
+predictors remained significant at the nominal 5\% level with HC3 standard
+errors. Prediction intervals based on constant variance should be read
+with care, especially for skaters with low fitted scores.
+
+\subsection{Influence and robustness}
+
+Cook's distance exceeded $4/419$ for 24 skaters. Leon Draisaitl had
+the largest Cook's distance (0.062), combining relatively high
+leverage (0.072) with an underprediction of 0.46. Thirteen skaters
+exceeded the leverage threshold of $2p/n=0.062$.
+
+Connor McDavid, one of the NHL's most productive players, led the
+training sample in weighted primary assists per game. His unusual
+offensive profile helps explain why he had the highest leverage (0.096).
+Four skaters had absolute studentized residuals above 3. The Bonferroni
+outlier test flagged Sean Monahan (studentized residual 4.39,
+adjusted $p=0.006$). His lower leverage (0.021) limited his influence
+on the fitted coefficients despite the larger miss.
+
+Several of the largest underpredictions were for strong finishers,
+including Monahan ($+0.63$), Protas ($+0.49$) and Draisaitl ($+0.46$).
+After excluding the flagged skaters, the on-ice goal-share coefficient
+became more negative ($-0.49$ to $-0.56$). One explanation is that some
+strong finishers sustained a high goal share through skill, so their
+inclusion weakened the estimated discount for a high prior goal share.
+This raised the question of whether the discount also suppresses
+predictions for other repeatable finishers. The smoothed residuals were
+close to zero across most of the range of prior finishing. Skaters who beat
+expected goals in all three prior seasons showed little systematic
+underprediction (Figure~\ref{fig:finishing-check}). Adding prior goals
+above expected changed LOO RMSE from 0.1512 to 0.1510 and increased BIC.
+The finishing checks point to individual misses with little evidence of
+a systematic bias. Other large errors had a different plausible explanation.
+For example, the model overpredicted Steven Stamkos by 0.35 in his first
+season with Nashville, when a change in linemates, ice time or role could
+alter how his past production carried forward.
+
+% Figure from the finishing-split chunk of analysis/05_pass4_diagnostics.Rmd.
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.93\linewidth]{finishing-diagnostics.png}
+  \caption{Training residuals by prior finishing. Positive residuals
+    indicate underprediction. The groups with two or three seasons above
+    expected goals show little evidence of systematic underprediction.}
+  \label{fig:finishing-check}
+\end{figure}
+
+Refitting without the 24 Cook's distance flags preserved coefficient
+signs and nominal 5\% significance decisions. The largest change was
+0.80 of an original standard error. All observations were retained.
+
+Six nearby specifications gave training LOO RMSEs from 0.1513 to 0.1526,
+against 0.1512 for the selected model. Coefficients retained with the same
+interpretation kept their signs and nominal 5\% significance. Adding
+age squared gave little evidence of curvature ($p=0.560$), supporting the
+simpler linear age term.
+
+\subsection{Holdout validation}
+
+The frozen 2024--25 fit was evaluated on 421 skaters in 2025--26.
+It had the smallest RMSE and MAE in Table~\ref{tab:holdout}. The paired
+comparison with the last-season regression gave a mean squared-error
+reduction of 0.00316 (95\% CI 0.00040--0.00592, $p=0.025$). The paired
+comparison with the carry-forward benchmark gave $p=0.086$. Holdout RMSE
+was about 6\% lower than both benchmarks, and the model accounted for
+about 77\% of the holdout variation. RMSE rose from 0.1512 in training
+LOO to 0.1601 in the holdout, where the model underpredicted by 0.013
+Game Score per game on average.
 
 \begin{table}[htbp]
   \centering
@@ -22,7 +109,7 @@ assignment because the recorded team can reflect a midseason trade.}
     Model & RMSE & MAE & Mean error & Holdout $R^2$ \\
     \midrule
     Selected model & 0.1601 & 0.1281 & 0.0129 & 0.7669 \\
-    Carry-forward & 0.1700 & 0.1338 & $-0.0201$ & 0.7370 \\
+    Carry-forward benchmark & 0.1700 & 0.1338 & $-0.0201$ & 0.7370 \\
     Last-season regression & 0.1696 & 0.1319 & 0.0211 & 0.7381 \\
     Initial AIC-selected model & 0.1679 & 0.1334 & 0.0124 & 0.7436 \\
     \bottomrule
@@ -31,3 +118,22 @@ assignment because the recorded team can reflect a midseason trade.}
   {\small Mean error is observed minus predicted. Holdout $R^2$ uses
   the holdout mean as its reference.}
 \end{table}
+
+RMSE was 0.156 for skaters who changed teams and 0.161 for stayers.
+Of the 421 holdout skaters, 364 had also appeared in training. For the
+57 skaters absent from training, RMSE was 0.1568, compared with 0.1553
+for the last-season regression, and the selected model underpredicted
+by 0.0306 on average. This suggests the overall improvement may be
+smaller for skaters newly meeting the sample criteria. The evaluation is
+conditional on each skater's last recorded target-season team, which
+may reflect a midseason trade.
+
+\subsection{Overall adequacy}
+
+The additive fit was adequate for projecting eligible skaters with
+recorded team assignment. The residual plots support the linear mean
+structure and approximate normality, and the influence and sensitivity
+checks support retaining the fit. The spread varies at the low end,
+where constant-variance prediction intervals may be too wide. The
+holdout results also show an average underprediction for skaters newly
+qualifying for the sample.
