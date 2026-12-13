@@ -1,0 +1,17 @@
+% Rubric G. Include the annotated R code with the final submission.
+\section{Reproducing the Analysis}\label{app:reproduction}
+
+\draftnote{Environment.}{Record the R version and package versions from the
+successful clean run and include \texttt{sessionInfo()}. Verify the dependency
+list before documenting \texttt{renv::restore()} as a complete restore.}
+
+\draftnote{Run order.}{From the project root, create
+\texttt{data/processed/} and use the checked-in raw skater and standings files.
+Run \texttt{R/02\_build\_dataset.R} first. Then run
+\texttt{R/03\_select\_features.R} followed by \texttt{R/04\_pass2\_features.R}.
+Knit \texttt{explore.Rmd} if using its summaries, then knit notebooks 02 through
+06 in order so each fitted model and dataset is available to the next.
+Run \texttt{R/01\_get\_standings.R} if recreating the standings snapshot.}
+
+\draftnote{Code and outputs.}{Attach the annotated R and R Markdown sources
+and identify the chunks that produce the report figures and tables.}

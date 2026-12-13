@@ -1,0 +1,46 @@
+% Rubric A. Allow 0.5--1 page.
+\section{Executive Summary}\label{sec:summary}
+
+Hockey players contribute through scoring, playmaking, drawing penalties,
+defending and winning faceoffs. Hockey's Game Score, introduced by Dom
+Luszczyszyn in 2016~\cite{luszczyszyn2016}, draws on John Hollinger's
+basketball adaptation of Bill James's baseball statistic. It combines
+weighted contributions into a measure on a scale comparable to points.
+Dividing a skater's season Game Score by games played gives the response
+used in this study.
+
+We ask whether a skater's previous three seasons and team context can
+predict his Game Score per game the following season. We joined MoneyPuck
+skater season summaries from 2021--22 through 2025--26~\cite{moneypuck}
+to NHL standings~\cite{nhlstandings}, producing 840 player-seasons from
+476 distinct skaters. We developed a multiple linear regression on
+2024--25 and evaluated it on the 2025--26 holdout.
+
+\begin{enumerate}
+  \setlength{\itemsep}{0.3em}
+  \item \textbf{The model improved on both last-season benchmarks.}
+    Holdout $R^2$ was 0.767 and RMSE was 0.160 Game Score per game, about
+    6\% lower than either carrying last season's score forward or regressing
+    on it. A paired comparison of squared errors against the benchmark
+    regression gave $p=0.025$ (Section~\ref{sec:validation}).
+
+  \item \textbf{Recent seasons carried more predictive information.}
+    Across seven weighting schemes, 6/3/1 from newest to oldest gave the
+    lowest training leave-one-out RMSE, with two similar schemes close
+    behind. Equal weights and last-season-only inputs had higher error.
+    The final model also weighted each season by games played
+    (Section~\ref{sec:building}).
+
+  \item \textbf{Team context added predictive information.}
+    In the refit on both seasons, a team change was associated with 0.058
+    lower Game Score per game, while a 10-percentage-point increase in the
+    destination team's prior-season points percentage was associated with
+    0.027 higher Game Score per game, holding the other predictors fixed.
+    The earlier team and prior moves added little in the model comparisons
+    (Section~\ref{sec:interpretation}).
+\end{enumerate}
+
+A typical 95\% prediction interval extends about $\pm 0.30$ Game Score
+per game around the fitted value. The holdout results are conditional on
+each skater's last recorded team in the target season, which can reflect
+a midseason trade.

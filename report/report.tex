@@ -1,0 +1,44 @@
+% Compile from this directory with latexmk -pdf report.tex.
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+
+% Replace these visible writing prompts as sections become prose.
+\newcommand{\draftnote}[2]{%
+  \par{\raggedright\textbf{#1}\enspace #2\par}%
+}
+
+\title{Predicting Next-Season NHL Game Score per Game}
+\author{David Gibb \\ MDA9159A Statistical Modelling I}
+\date{}
+
+\begin{document}
+\maketitle
+
+\input{sections/01_executive_summary}
+\input{sections/02_introduction}
+\input{sections/03_data_eda}
+\input{sections/04_model_building}
+\input{sections/05_diagnostics_validation}
+\input{sections/06_model_interpretation}
+\input{sections/07_conclusion}
+
+\begingroup
+  \raggedright
+  \bibliographystyle{plain}
+  \bibliography{references}
+\endgroup
+
+\appendix
+\input{sections/appendix_reproduction}
+\end{document}

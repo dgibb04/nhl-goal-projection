@@ -1,0 +1,27 @@
+% Rubric C. Allow 2--2.5 pages. Sources are analysis/02_modelling.Rmd
+% through analysis/04_pass3_interactions.Rmd and output/model_log.csv.
+\section{Model Building and Justification}\label{sec:building}
+
+\draftnote{Benchmarks and initial model.}{Define carry-forward and the
+last-season-only regression. Write the initial multiple regression compactly
+using predictor blocks. Describe the initial indicator coding, reference levels
+and the eventual forward/defence grouping.}
+
+\draftnote{Selection.}{Explain that forward searches began at the
+intercept-only model. Compare the partial F, adjusted $R^2$, AIC and BIC
+paths and explain why the AIC-selected fit became the starting point for
+refinement. Use one table with parameter counts, adjusted $R^2$,
+AIC, BIC and leave-one-out RMSE for key training fits.}
+
+\draftnote{Collinearity and functional form.}{Explain the three-season
+averages using 6/3/1 recency weights multiplied by games played. Use the
+overlap between on-ice expected-goal share and Corsi share as the VIF
+example. Explain the choice of linear age and summarize the
+checked interactions and why the additive model was retained.}
+
+\draftnote{Final specification.}{Write the final equation here. It includes
+team change, position group, team points percentage, age, and weighted
+primary assists, shots, Corsi share, secondary assists, offensive-zone
+start share, goals, net penalties and on-ice goal share. Tie the final
+choice to parsimony, predictive error and the diagnostic evidence in
+Section~\ref{sec:validation}.}

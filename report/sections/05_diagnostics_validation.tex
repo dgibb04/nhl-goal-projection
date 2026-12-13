@@ -1,0 +1,33 @@
+% Rubric E. Allow 1.5--2 pages. Use the computed chunks in analysis/05 and 06.
+\section{Model Diagnostics and Validation}\label{sec:validation}
+
+\draftnote{Residuals and influence.}{Combine residuals versus fitted,
+Q--Q and scale--location plots into one figure. Describe the mild
+non-constant variance, the Box--Cox comparison on the original response
+scale, and the HC3 sensitivity check in the training fit. Summarize the
+Cook's distance refit and give a short assessment of model adequacy.}
+
+\draftnote{Holdout.}{Use Table~\ref{tab:holdout} as the comparison with
+the recorded 2025--26 outcomes. Summarize paired errors and one meaningful
+subgroup result. Describe the evaluation as conditional on observed team
+assignment because the recorded team can reflect a midseason trade.}
+
+\begin{table}[htbp]
+  \centering
+  \caption{The selected model had the lowest RMSE on the 2025--26 holdout
+    of 421 eligible skaters. Errors are in Game Score per game.}
+  \label{tab:holdout}
+  \begin{tabular}{lrrrr}
+    \toprule
+    Model & RMSE & MAE & Mean error & Holdout $R^2$ \\
+    \midrule
+    Selected model & 0.1601 & 0.1281 & 0.0129 & 0.7669 \\
+    Carry-forward & 0.1700 & 0.1338 & $-0.0201$ & 0.7370 \\
+    Last-season regression & 0.1696 & 0.1319 & 0.0211 & 0.7381 \\
+    Initial AIC-selected model & 0.1679 & 0.1334 & 0.0124 & 0.7436 \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  {\small Mean error is observed minus predicted. Holdout $R^2$ uses
+  the holdout mean as its reference.}
+\end{table}
