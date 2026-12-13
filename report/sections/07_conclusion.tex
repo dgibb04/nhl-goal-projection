@@ -1,7 +1,38 @@
 % Rubric F. Allow about 0.5 page.
 \section{Conclusion, Limitations and Next Steps}\label{sec:conclusion}
 
-\draftnote{Answer.}{Summarize the benchmark comparison and the practical
-size of the improvement. Discuss one-season validation, the established-skater
-sample and the use of the last recorded team. Use verified preseason team
-assignment or a holdout without team predictors as a concrete next test.}
+Statistics from a skater's previous three seasons helped predict Game
+Score per game in the following season. On the 2025--26 holdout, the
+component-based model had an RMSE of 0.160, about 6\% lower than both
+last-season benchmarks. The paired comparisons gave $p=0.025$ against
+the last-season regression and $p=0.086$ against the carry-forward
+benchmark. Giving more weight to recent seasons improved accuracy, and
+several recency schemes performed similarly. A team change was associated
+with lower Game Score per game, and higher destination-team strength
+was associated with a higher score.
+
+The gain was modest relative to the uncertainty for an individual
+skater. A typical 95\% prediction interval extends about $\pm 0.30$
+Game Score per game. The evaluation covers one holdout season and
+skaters who met the games-played thresholds across four consecutive
+seasons. Among the 57 holdout skaters absent from training, the model
+slightly underperformed the last-season regression and underpredicted
+by about 0.03 on average. These skaters were younger on average
+(26.7 versus 30.4 years), so continued development is one possible
+explanation.
+
+The holdout used each skater's last recorded team, which can reflect a
+midseason trade. Rebuilding team predictors from verified opening-night
+rosters and repeating the comparison across additional seasons would
+test how much of the gain carries over to a forecast made before the
+start of play.
+
+An extension could remove the minimum games-played requirements and use
+a flexible look-back that accommodates zero, one or many prior NHL
+seasons. Recency weights could be learned from the training data, with
+short records given less weight and older seasons gradually discounted.
+For skaters with no NHL history, an age-and-position baseline could be
+refined with minor-league or junior production and draft position where
+available, with a separate indicator for undrafted skaters.
+Later-season evaluation could compare accuracy and interval coverage by
+amount of prior NHL experience.

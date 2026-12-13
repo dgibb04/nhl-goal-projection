@@ -261,3 +261,43 @@ better guide. A typical 95% prediction interval is about ±0.30 Game Score per g
 
 The prediction interval shows how much uncertainty remains for any one player: most of a season's
 surprises (role changes, injuries, hot or cold shooting) can't be seen in past stats.
+
+### Worked example: Sidney Crosby
+
+Sidney Crosby's 2025--26 predictor profile illustrates both intervals from
+the pooled fit. The profile includes his recorded target-season team, and
+this player-season contributed to the pooled fit.
+
+```{r crosby-intervals}
+crosby <- filter(d, name == "Sidney Crosby", target_season == "2025-26")
+stopifnot(nrow(crosby) == 1L)
+
+crosby_x <- model.matrix(delete.response(terms(m_all)), data = crosby,
+                         contrasts.arg = m_all$contrasts, xlev = m_all$xlevels)
+
+# The clustered covariance estimates uncertainty about the fitted mean.
+mean_se <- sqrt(drop(crosby_x %*% vc_cl %*% t(crosby_x)))
+mean_half_width <- qt(0.975, df.residual(m_all)) * mean_se
+
+# The conventional prediction interval also includes individual-season error.
+season_interval <- predict(m_all, newdata = crosby, interval = "prediction",
+                            level = 0.95)
+estimate <- unname(season_interval[1, "fit"])
+
+tibble(
+  interval = c("95% confidence interval for the mean",
+               "95% prediction interval for one season"),
+  fitted = estimate,
+  lower = c(estimate - mean_half_width, season_interval[1, "lwr"]),
+  upper = c(estimate + mean_half_width, season_interval[1, "upr"])
+) |>
+  kable(digits = 3, caption = "Intervals for Crosby's 2025–26 profile, in Game Score per game.")
+```
+
+The confidence interval describes uncertainty about the mean Game Score per
+game for skaters with this predictor profile. The prediction interval is
+wider because it also accounts for how much an individual season can vary
+around that mean. It uses the conventional constant-variance assumption,
+so its coverage can vary with the fitted value. This example illustrates
+the pooled fit's intervals. The out-of-season evaluation uses the
+training-only fit in Section 2.

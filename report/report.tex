@@ -1,29 +1,36 @@
 % Compile from this directory with latexmk -pdf report.tex.
-\documentclass[11pt,letterpaper]{article}
+\documentclass[10pt,letterpaper]{article}
 
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
-\usepackage[margin=1in]{geometry}
+\usepackage[letterpaper,left=1in,right=1in,top=0.85in,bottom=0.85in]{geometry}
 \usepackage{amsmath}
+\usepackage{array}
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage[hidelinks]{hyperref}
 
 \graphicspath{{figures/}}
-\setlength{\parskip}{0.35em}
+\setlength{\parskip}{0.25em}
 \setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 3pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.15}
 
-% Replace these visible writing prompts as sections become prose.
-\newcommand{\draftnote}[2]{%
-  \par{\raggedright\textbf{#1}\enspace #2\par}%
-}
-
-\title{Predicting Next-Season NHL Game Score per Game}
-\author{David Gibb \\ MDA9159A Statistical Modelling I}
-\date{}
+\makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{\z@}%
+  {-2.4ex plus -0.7ex minus -0.2ex}{1.0ex plus 0.2ex}%
+  {\normalfont\Large\bfseries}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+  {-1.7ex plus -0.5ex minus -0.2ex}{0.7ex plus 0.2ex}%
+  {\normalfont\large\bfseries}}
+\makeatother
 
 \begin{document}
-\maketitle
+\hypersetup{pageanchor=false}
+\input{title/title}
+\hypersetup{pageanchor=true}
 
 \input{sections/01_executive_summary}
 \input{sections/02_introduction}
@@ -39,6 +46,7 @@
   \bibliography{references}
 \endgroup
 
+\clearpage
 \appendix
 \input{sections/appendix_reproduction}
 \end{document}

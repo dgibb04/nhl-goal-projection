@@ -44,12 +44,57 @@ skaters appear once per season under their last team. As a result,
 team assignment can reflect a midseason trade, and the holdout
 evaluation is conditional on that recorded assignment.
 
-\draftnote{Variables and summaries.}{Use a compact table with units and
-definitions for the response and the final predictors. Summarize the response
-distribution and report counts for the key categorical variables. Define
-assists and other per-game statistics in their actual model units.}
+\subsection{Variables and exploratory summaries}
 
-\draftnote{Figures.}{Start with a response distribution by position and
-current versus previous Game Score. Pair the figures with brief observations.
-Discuss overlapping predictors, repeated players and sample eligibility.
-Place the age or correlation figure here if it directly motivates a decision.}
+The response is total target-season Game Score divided by games played.
+Primary and secondary assists, goals, shots on goal and net penalties
+(drawn minus taken) are per-game rates. Corsi and goal share are the
+shares of on-ice shot attempts and goals credited to the skater's team.
+Offensive-zone start share is the proportion of offensive starts among
+offensive and defensive zone starts. Section~\ref{sec:building} explains
+how the lagged rates and shares were weighted.
+
+The training sample included 279 forwards and 140 defencemen, and 136
+skaters changed teams. Table~\ref{tab:eda-summary} summarizes the response
+and selected numeric variables.
+
+\begin{table}[!htb]
+  \centering
+  \small
+  \caption{Selected summary statistics for the 419 training skaters.
+    $t-1$ denotes the preceding season.}
+  \label{tab:eda-summary}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Variable & Mean & SD & Min. & Median & Max. \\
+    \midrule
+    Game Score per game, $t$     & 0.516 & 0.330 & $-0.064$ & 0.441 & 1.707 \\
+    Game Score per game, $t-1$   & 0.562 & 0.349 & $-0.035$ & 0.503 & 1.888 \\
+    Goals per game, $t-1$        & 0.195 & 0.146 & 0.000 & 0.159 & 0.852 \\
+    Shots on goal per game, $t-1$ & 1.856 & 0.813 & 0.368 & 1.716 & 4.939 \\
+    Primary assists per game, $t-1$ & 0.184 & 0.124 & 0.012 & 0.156 & 0.816 \\
+    Age at target season (years) & 29.63 & 3.61 & 21.38 & 29.49 & 39.69 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% Original ggplot2 output from plot-gs-distribution and plot-gs-vs-lag1
+% in analysis/02_modelling.Rmd.
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.49\linewidth]{eda-score-distribution.png}\hfill
+  \includegraphics[width=0.49\linewidth]{eda-score-persistence.png}
+  \caption{Training Game Score per game by position group (left) and
+    against the preceding season (right). The dashed line marks equal
+    scores across seasons.}
+  \label{fig:eda-score}
+\end{figure}
+
+The distributions are right-skewed, with a wider spread for forwards
+than for defencemen (Figure~\ref{fig:eda-score}, left). The scatterplot
+shows persistence across seasons. Its fitted line is flatter than the
+carry-forward line, consistent with especially high and low scores
+moving toward the mean. Some candidate predictors also tracked each
+other closely. For example, prior-season Corsi and Fenwick shares had
+$r\approx0.99$, motivating a check for redundant statistics during
+model building.

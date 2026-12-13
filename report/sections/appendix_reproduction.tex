@@ -1,17 +1,58 @@
-% Rubric G. Include the annotated R code with the final submission.
 \section{Reproducing the Analysis}\label{app:reproduction}
 
-\draftnote{Environment.}{Record the R version and package versions from the
-successful clean run and include \texttt{sessionInfo()}. Verify the dependency
-list before documenting \texttt{renv::restore()} as a complete restore.}
+\subsection{Source and environment}
 
-\draftnote{Run order.}{From the project root, create
-\texttt{data/processed/} and use the checked-in raw skater and standings files.
-Run \texttt{R/02\_build\_dataset.R} first. Then run
-\texttt{R/03\_select\_features.R} followed by \texttt{R/04\_pass2\_features.R}.
-Knit \texttt{explore.Rmd} if using its summaries, then knit notebooks 02 through
-06 in order so each fitted model and dataset is available to the next.
-Run \texttt{R/01\_get\_standings.R} if recreating the standings snapshot.}
+The configured project remote is on
+\href{https://github.com/dgibb04/nhl-goal-projection}{GitHub}.
 
-\draftnote{Code and outputs.}{Attach the annotated R and R Markdown sources
-and identify the chunks that produce the report figures and tables.}
+The accompanying \path{nhl-report-source.zip} contains the submission
+version of the annotated R scripts, R Markdown notebooks, raw CSV
+snapshots and LaTeX sources. Use the saved inputs in \path{data/raw/}
+to reproduce the results. The standings script
+\path{R/01_get_standings.R} is for refreshing the NHL API snapshot.
+
+The analysis was rebuilt on Windows with R 4.6.1 and Pandoc 3.10.
+Package versions from the verified run are in
+\path{tested-session-info.txt} in the archive. The historical
+\path{renv.lock} omits \texttt{gridExtra}, \texttt{lmtest} and
+\texttt{sandwich}. For a fresh R 4.6 installation, install the
+required packages in R:
+
+\begin{quote}
+\small
+\begin{verbatim}
+install.packages(c("tidyverse", "car", "broom", "here", "knitr", "MASS",
+                   "gridExtra", "lmtest", "sandwich", "rmarkdown"))
+\end{verbatim}
+\end{quote}
+
+\subsection{Run order}
+
+From the project root, run \verb|Rscript --vanilla report/reproduce.R|
+with Pandoc available. The script runs the data build and feature
+scripts (02--04), then renders the exploration notebook and notebooks
+02--06 in order. The notebooks regenerate the model log, saved fits and
+final predictor specification. The HTML knits and the new
+\texttt{sessionInfo()} record are written under \path{output/}.
+To rebuild the PDF with the supplied figure files, run
+\verb|latexmk -pdf report.tex| from \path{report/}.
+
+\subsection{Output locations}
+
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.28\linewidth}
+  >{\raggedright\arraybackslash}p{0.67\linewidth}@{}}
+\toprule
+Report material & Code that produces it \\
+\midrule
+Exploratory analysis &
+\path{analysis/02_modelling.Rmd}, exploratory analysis section \\
+Selection and lag weights &
+\path{output/model_log.csv} and \path{report/build_section4_figure.R} \\
+Residual and finishing plots &
+\path{analysis/05_pass4_diagnostics.Rmd}, \texttt{residual-plots}
+and \texttt{finishing-split} chunks \\
+Validation and refit &
+\path{analysis/06_holdout.Rmd}, \texttt{holdout}, \texttt{final-refit}
+and \texttt{crosby-intervals} chunks \\
+\bottomrule
+\end{tabular}

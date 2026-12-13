@@ -1,16 +1,93 @@
 % Rubric D. Allow 1--1.5 pages. Use the pooled refit in analysis/06_holdout.Rmd.
 \section{Final Model and Interpretation}\label{sec:interpretation}
 
-\draftnote{Pooled refit.}{Explain that the previously evaluated specification
-was refit on 840 observations. Give $R^2$ and adjusted $R^2$ for that fit.
-Keep these fit statistics distinct from the earlier holdout $R^2$.}
+\subsection{Pooled fit}
 
-\draftnote{Coefficients.}{Report estimates with player-clustered 95\%
-confidence intervals. Interpret three estimates as conditional associations
-in meaningful increments, such as a 10-percentage-point increase in team
-points percentage or a one-year increase in age.}
+After the holdout evaluation, the frozen specification was refit on all
+840 player-seasons from 476 skaters. Standard errors were clustered by
+player to account for the 364 skaters with observations in both seasons.
+The largest increase over ordinary standard errors was about 20\%.
+All predictors remained significant at the nominal 5\% level, with the
+largest $p$-value for on-ice goal share ($p=0.004$).
 
-\draftnote{Intervals.}{Compute a 95\% confidence interval for mean Game
-Score and a 95\% prediction interval for one example skater or profile.
-Describe how each was computed and flag the constant-variance assumption
-behind the conventional prediction interval.}
+The pooled model accounted for about 79\% of the variation in Game Score
+per game ($R^2=0.788$, adjusted $R^2=0.785$), with a residual standard
+error of 0.153 Game Score per game. These statistics describe the fit on
+the pooled data. The holdout $R^2$ of 0.767 in Section~\ref{sec:validation}
+describes predictive performance in a later season.
+
+\subsection{Coefficients}
+
+Table~\ref{tab:pooled-coefficients} gives the pooled estimates. Each
+comparison holds the other predictors fixed.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Pooled fit on 840 player-seasons. Confidence intervals and
+    $p$-values use standard errors clustered by player.}
+  \label{tab:pooled-coefficients}
+  \begin{tabular}{lrrr}
+    \toprule
+    Predictor & Estimate & 95\% CI & $p$ \\
+    \midrule
+    Intercept                     & $-0.509$ & $[-0.676,\,-0.342]$ & $<0.001$ \\
+    Changed team (vs. stayed)     & $-0.058$ & $[-0.083,\,-0.033]$ & $<0.001$ \\
+    Defence (vs. forward)         & $ 0.065$ & $[ 0.027,\, 0.103]$ & $ 0.001$ \\
+    Team points percentage        & $ 0.274$ & $[ 0.163,\, 0.386]$ & $<0.001$ \\
+    Age (years)                   & $-0.008$ & $[-0.011,\,-0.005]$ & $<0.001$ \\
+    Primary assists per game      & $ 0.684$ & $[ 0.455,\, 0.914]$ & $<0.001$ \\
+    Secondary assists per game    & $ 0.633$ & $[ 0.364,\, 0.901]$ & $<0.001$ \\
+    Goals per game                & $ 0.601$ & $[ 0.362,\, 0.840]$ & $<0.001$ \\
+    Shots on goal per game        & $ 0.068$ & $[ 0.031,\, 0.104]$ & $<0.001$ \\
+    On-ice Corsi share            & $ 1.977$ & $[ 1.500,\, 2.453]$ & $<0.001$ \\
+    Offensive-zone start share    & $-0.301$ & $[-0.450,\,-0.153]$ & $<0.001$ \\
+    Net penalties per game        & $ 0.303$ & $[ 0.142,\, 0.463]$ & $<0.001$ \\
+    On-ice goal share             & $-0.410$ & $[-0.689,\,-0.131]$ & $ 0.004$ \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  {\footnotesize The eight performance statistics use 6/3/1 recency
+  weights multiplied by games played. Shares and team points percentage
+  are expressed as proportions.}
+\end{table}
+
+\begin{itemize}
+  \setlength{\itemsep}{0.25em}
+  \item \textbf{Team change.} A team change was associated with 0.058 lower
+    Game Score per game (95\% CI for the change $[-0.083,-0.033]$).
+    Players who move may differ from those who stay in ways that the
+    model cannot measure, such as an anticipated change in role.
+  \item \textbf{Team strength.} A prior-season team points percentage of
+    .550 versus .450 corresponds to 0.027 higher Game Score per game
+    (95\% CI $[0.016,0.039]$). The training-only estimate for the same
+    increment was 0.039.
+  \item \textbf{Age.} An additional year of age was associated with 0.008
+    lower Game Score per game (95\% CI $[-0.011,-0.005]$) within the
+    established-skater sample.
+  \item \textbf{On-ice shot share.} A five-percentage-point increase in
+    weighted Corsi share corresponds to 0.099 higher Game Score per game
+    (95\% CI $[0.075,0.123]$), conditional on goals, on-ice goal share
+    and the other predictors.
+\end{itemize}
+
+At the same shot share, higher prior on-ice goal share lowered the fitted
+score. This is consistent with some of the difference between goals and
+shot share reflecting shooting or goaltending variation that does not persist.
+
+\subsection{Confidence and prediction intervals}
+
+Sidney Crosby's 2025--26 profile (age 38, no team change and a team with
+prior points percentage of .488) gave a fitted value of 0.977 Game Score
+per game. The player-clustered 95\% confidence interval for the mean
+response at this profile was 0.933--1.021. The conventional 95\%
+prediction interval for an individual season was 0.673--1.281. It was
+about seven times wider because it includes variation in an individual
+season around the fitted mean.
+
+Crosby's observed value, 0.990, fell within both intervals. This
+illustrates the pooled fit using a player-season included in its
+estimation. The conventional prediction interval assumes constant
+variance. The narrower spread at low fitted values in
+Section~\ref{sec:validation} suggests these intervals may be too wide
+at the low end.

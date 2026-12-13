@@ -10,12 +10,26 @@ Game Score per game next season?
 
 ## Run order
 
-After cloning, run `renv::restore()` to install the package versions in `renv.lock`. Then:
+The report was rebuilt with R 4.6.1 and Pandoc 3.10. The historical
+`renv.lock` omits three packages used in later notebooks. Install the
+required packages in R before running the reproduction script:
 
-1. `R/01_get_standings.R`
-2. `R/02_build_dataset.R`
-3. `R/03_select_features.R`
-4. `R/04_pass2_features.R`
-5. `analysis/explore.Rmd`
-6. `analysis/02_modelling.Rmd`
-7. `analysis/03_pass2.Rmd`
+```r
+install.packages(c("tidyverse", "car", "broom", "here", "knitr", "MASS",
+                   "gridExtra", "lmtest", "sandwich", "rmarkdown"))
+```
+
+Use a working copy with Pandoc available. From the project root, run:
+
+```text
+Rscript --vanilla report/reproduce.R
+```
+
+This uses the checked-in raw data, runs data scripts 02--04, and renders
+`explore.Rmd` and notebooks 02--06 in order. It regenerates the model log,
+training and pooled model files, the lag-weighting plot, and the session
+record in `output/session-info.txt`. The analysis knits go in
+`output/knits/`.
+
+Run `R/01_get_standings.R` separately to refresh the standings snapshot.
+Compile the report from `report/` with `latexmk -pdf report.tex`.
