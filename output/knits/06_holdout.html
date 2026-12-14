@@ -357,20 +357,8 @@ Holdout</h1>
 <p>Pre-specification: <code>claude/holdout-plan.md</code> (written
 before any 2025-26 outcome was seen). Frozen model:
 <code>p2_extra</code>, fit on 2024-25 targets only (n = 419).</p>
-<pre class="r"><code>library(tidyverse); library(broom); library(here); library(knitr)</code></pre>
-<pre><code>## Warning: package &#39;tidyverse&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;ggplot2&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;tibble&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;tidyr&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;readr&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;purrr&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;dplyr&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;stringr&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;forcats&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;lubridate&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;broom&#39; was built under R version 4.6.2</code></pre>
-<pre><code>## Warning: package &#39;here&#39; was built under R version 4.6.2</code></pre>
-<pre class="r"><code>source(here(&quot;R/selection_helpers.R&quot;))
+<pre class="r"><code>library(tidyverse); library(broom); library(here); library(knitr)
+source(here(&quot;R/selection_helpers.R&quot;))
 source(here(&quot;R/model_log.R&quot;))
 load_model_log()
 
@@ -459,49 +447,49 @@ imap_dfr(fits, function(m, name) {
 <td align="left">Final (6/3/1 x games played)</td>
 <td align="right">13</td>
 <td align="right">0.7973</td>
-<td align="right">-336.5144</td>
+<td align="right">-336.5173</td>
 <td align="right">0.1512</td>
 </tr>
 <tr class="even">
 <td align="left">5/3/2 x games played</td>
 <td align="right">13</td>
 <td align="right">0.7959</td>
-<td align="right">-333.5007</td>
+<td align="right">-333.5032</td>
 <td align="right">0.1518</td>
 </tr>
 <tr class="odd">
 <td align="left">3/2/1 x games played</td>
 <td align="right">13</td>
 <td align="right">0.7959</td>
-<td align="right">-333.6851</td>
+<td align="right">-333.6878</td>
 <td align="right">0.1518</td>
 </tr>
 <tr class="even">
 <td align="left">6/3/1, no games weighting</td>
 <td align="right">13</td>
 <td align="right">0.7972</td>
-<td align="right">-336.2183</td>
+<td align="right">-336.2210</td>
 <td align="right">0.1513</td>
 </tr>
 <tr class="odd">
 <td align="left">No on-ice goal share</td>
 <td align="right">12</td>
 <td align="right">0.7946</td>
-<td align="right">-335.8386</td>
+<td align="right">-335.8406</td>
 <td align="right">0.1521</td>
 </tr>
 <tr class="even">
 <td align="left">Quadratic age</td>
 <td align="right">14</td>
 <td align="right">0.7970</td>
-<td align="right">-330.8285</td>
+<td align="right">-330.8311</td>
 <td align="right">0.1516</td>
 </tr>
 <tr class="odd">
 <td align="left">Team tier, not team points %</td>
 <td align="right">14</td>
 <td align="right">0.7942</td>
-<td align="right">-325.1658</td>
+<td align="right">-325.1696</td>
 <td align="right">0.1526</td>
 </tr>
 </tbody>
@@ -797,7 +785,7 @@ map_dfr(models, function(mod) {
 <pre class="r"><code>c(train_loo_rmse = sqrt(mean(loo_resid(m_cur)^2)),
   test_rmse      = sqrt(mean((preds$gs_gp - preds$final)^2)))</code></pre>
 <pre><code>## train_loo_rmse      test_rmse 
-##      0.1512391      0.1600602</code></pre>
+##      0.1512386      0.1600597</code></pre>
 <pre class="r"><code># Paired tests: does the final model predict the same players better?
 sq &lt;- function(mod) (preds$gs_gp - preds[[mod]])^2
 map_dfr(setdiff(models, &quot;final&quot;), function(mod) {
@@ -819,17 +807,17 @@ map_dfr(setdiff(models, &quot;final&quot;), function(mod) {
 <tbody>
 <tr class="odd">
 <td align="left">same_as_last</td>
-<td align="right">0.00328</td>
+<td align="right">0.00329</td>
 <td align="right">-0.00047</td>
 <td align="right">0.00704</td>
-<td align="right">0.08646</td>
+<td align="right">0.08644</td>
 </tr>
 <tr class="even">
 <td align="left">m0</td>
 <td align="right">0.00316</td>
 <td align="right">0.00040</td>
 <td align="right">0.00592</td>
-<td align="right">0.02513</td>
+<td align="right">0.02512</td>
 </tr>
 <tr class="odd">
 <td align="left">sel_AIC</td>
@@ -1075,7 +1063,7 @@ tibble(term       = names(coef(m_all)),
 <tr class="even">
 <td align="left">oi_corsi_pct_wg</td>
 <td align="right">2.0129</td>
-<td align="right">1.9767</td>
+<td align="right">1.9768</td>
 <td align="right">0.2214</td>
 <td align="right">0.2427</td>
 <td align="right">1.5003</td>
@@ -1084,18 +1072,18 @@ tibble(term       = names(coef(m_all)),
 </tr>
 <tr class="odd">
 <td align="left">a2_wg</td>
-<td align="right">0.6954</td>
+<td align="right">0.6955</td>
 <td align="right">0.6326</td>
 <td align="right">0.1266</td>
 <td align="right">0.1368</td>
 <td align="right">0.3640</td>
-<td align="right">0.9011</td>
+<td align="right">0.9012</td>
 <td align="right">0e+00</td>
 </tr>
 <tr class="even">
 <td align="left">oz_start_pct_wg</td>
 <td align="right">-0.3094</td>
-<td align="right">-0.3014</td>
+<td align="right">-0.3015</td>
 <td align="right">0.0736</td>
 <td align="right">0.0755</td>
 <td align="right">-0.4497</td>
@@ -1105,7 +1093,7 @@ tibble(term       = names(coef(m_all)),
 <tr class="odd">
 <td align="left">goals_wg</td>
 <td align="right">0.6246</td>
-<td align="right">0.6008</td>
+<td align="right">0.6009</td>
 <td align="right">0.1118</td>
 <td align="right">0.1217</td>
 <td align="right">0.3620</td>
@@ -1137,13 +1125,13 @@ tibble(term       = names(coef(m_all)),
 <pre class="r"><code>c(n_rows = nobs(m_all), n_players = n_distinct(d$playerId),
   adj_r2 = summary(m_all)$adj.r.squared, sigma = summary(m_all)$sigma)</code></pre>
 <pre><code>##      n_rows   n_players      adj_r2       sigma 
-## 840.0000000 476.0000000   0.7849647   0.1534619</code></pre>
+## 840.0000000 476.0000000   0.7849661   0.1534614</code></pre>
 <pre class="r"><code>log_model(&quot;final_all&quot;, m_all, step = &quot;Final refit&quot;, note = &quot;p2_extra terms, all 840 rows&quot;)
 
 # Typical 95% prediction interval half-width for a new player
 mean(predict(m_all, interval = &quot;prediction&quot;)[, &quot;upr&quot;] - fitted(m_all))</code></pre>
 <pre><code>## Warning in predict.lm(m_all, interval = &quot;prediction&quot;): predictions on current data refer to _future_ responses</code></pre>
-<pre><code>## [1] 0.3035409</code></pre>
+<pre><code>## [1] 0.3035399</code></pre>
 <p><strong>Result (3):</strong> Refit on all 840 rows (476 players), the
 frozen model has adjusted R² 0.785 and residual SE 0.153. With standard
 errors clustered by player, every term remains significant (largest p =

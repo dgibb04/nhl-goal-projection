@@ -8,8 +8,8 @@ skater summaries for 2021--22 through 2025--26 under \emph{Season Level
 Data} on its downloads page~\cite{moneypuck}. The same page links to a
 \href{https://moneypuck.com/moneypuck/playerData/playerBios/allPlayersLookup.csv}{player lookup file}
 under \emph{Player Biography Data}. Birth date (for age) and shooting hand
-were taken from that file. Missing values were entered by hand for four qualifying
-skaters. Final regular-season standings came from the NHL Web
+were taken from that file. For four qualifying skaters with missing values,
+both fields were filled from NHL player records~\cite{nhlbios}. Final regular-season standings came from the NHL Web
 API~\cite{nhlstandings}. The project keeps the five skater CSVs,
 \path{allPlayersLookup.csv}, the MoneyPuck data dictionary and the
 \path{standings.csv} snapshot in \path{data/raw/}. Appendix~\ref{app:reproduction}
@@ -21,12 +21,12 @@ Age is measured on October 1 of the target season. Target-season game
 records supply Game Score per game as the response, the recorded team
 for the team variables, and games played for the eligibility filter.
 Skaters had to play at least 40 games in the target season and at least
-20 in each preceding season so the per-game rates were based on a
+20 in each preceding season to ensure that the per-game rates were based on a
 reasonable number of games. The resulting dataset contains 840
 player-seasons from 476 skaters. There are 419 observations for
 2024--25 and 421 for 2025--26, with 364 skaters appearing in both seasons.
 
-Each raw skater file contains 154 columns. Exact duplicates, algebraically
+Each raw skater file contains 154 columns. A number of columns were removed to reduce redundancy and improve the quality of the data. Exact duplicates, algebraically
 redundant measures, zero-variance columns and statistics recorded
 inconsistently across arenas, including hits, takeaways and giveaways,
 were screened out. For example, total shot attempts can be reconstructed
@@ -49,10 +49,14 @@ evaluation is conditional on that recorded assignment.
 The response is total target-season Game Score divided by games played.
 Primary and secondary assists, goals, shots on goal and net penalties
 (drawn minus taken) are per-game rates. Corsi and goal share are the
-shares of on-ice shot attempts and goals credited to the skater's team.
+shares of on-ice shot attempts and goals credited to the skater's team while he is on the ice.
 Offensive-zone start share is the proportion of offensive starts among
-offensive and defensive zone starts. Section~\ref{sec:building} explains
-how the lagged rates and shares were weighted.
+offensive and defensive zone starts. The initial candidates also included
+individual expected goals, on-ice Fenwick and expected-goal shares, blocked
+shots, net faceoffs, minutes per game, prior games played, and the shares
+of total ice time on the power play (5-on-4) and penalty kill (4-on-5). The
+\notebookref{modelling}{initial modelling notebook} gives their definitions,
+summary statistics and exploratory plots.
 
 The training sample included 279 forwards and 140 defencemen, and 136
 skaters changed teams. Table~\ref{tab:eda-summary} summarizes the response
@@ -92,9 +96,9 @@ and selected numeric variables.
 
 The distributions are right-skewed, with a wider spread for forwards
 than for defencemen (Figure~\ref{fig:eda-score}, left). The scatterplot
-shows persistence across seasons. Its fitted line is flatter than the
-carry-forward line, consistent with especially high and low scores
-moving toward the mean. Some candidate predictors also tracked each
-other closely. For example, prior-season Corsi and Fenwick shares had
-$r\approx0.99$, motivating a check for redundant statistics during
-model building.
+shows persistence with some regression toward the mean. Most candidate
+statistics correlated more strongly with target-season Game Score at
+shorter lags. Prior-season Corsi and Fenwick shares had $r\approx0.99$.
+Deployment measures shifted more after team moves than individual scoring
+rates did. These patterns motivated tests of recency weights, overlapping
+predictors and mover interactions in Section~\ref{sec:building}.

@@ -2,8 +2,7 @@
 
 \subsection{Source and environment}
 
-The configured project remote is on
-\href{https://github.com/dgibb04/nhl-goal-projection}{GitHub}.
+GitHub repository: \url{https://github.com/dgibb04/nhl-goal-projection}.
 
 The accompanying \path{nhl-report-source.zip} contains the submission
 version of the annotated R scripts, R Markdown notebooks, raw CSV
@@ -56,3 +55,10 @@ Validation and refit &
 and \texttt{crosby-intervals} chunks \\
 \bottomrule
 \end{tabular}
+
+\ifdefined\IncludeSubmissionAppendices
+  \par\smallskip
+  Appendix~\ref{app:knits} contains the full knitted analyses.
+  Appendix~\ref{app:r-sources} lists the annotated supporting R scripts.
+  Add \verb|--pdf| to the reproduction command to generate the PDF knits.
+\fi

@@ -1,0 +1,8 @@
+\usepackage{fvextra}
+\fvset{breaklines,breakanywhere}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+
+\makeatletter
+\renewcommand{\paragraph}{\@startsection{paragraph}{4}{\z@}%
+  {1.3ex plus 0.4ex}{0.6ex}{\normalfont\normalsize\bfseries}}
+\makeatother

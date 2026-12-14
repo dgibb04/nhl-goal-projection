@@ -8,7 +8,14 @@
 \usepackage{array}
 \usepackage{booktabs}
 \usepackage{graphicx}
+\ifdefined\IncludeSubmissionAppendices
+  \usepackage{pdfpages}
+  \usepackage{listings}
+\fi
 \usepackage[hidelinks]{hyperref}
+
+\newcommand{\notebookref}[2]{%
+  \ifdefined\IncludeSubmissionAppendices\hyperref[knit:#1]{#2}\else #2\fi}
 
 \graphicspath{{figures/}}
 \setlength{\parskip}{0.25em}
@@ -49,4 +56,8 @@
 \clearpage
 \appendix
 \input{sections/appendix_reproduction}
+\ifdefined\IncludeSubmissionAppendices
+  \input{sections/appendix_knits}
+  \input{sections/appendix_r_sources}
+\fi
 \end{document}

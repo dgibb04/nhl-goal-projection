@@ -1,0 +1,533 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+\documentclass[
+]{article}
+\usepackage{xcolor}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{color}
+\usepackage{fancyvrb}
+\newcommand{\VerbBar}{|}
+\newcommand{\VERB}{\Verb[commandchars=\\\{\}]}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\}}
+% Add ',fontsize=\small' for more characters per line
+\usepackage{framed}
+\definecolor{shadecolor}{RGB}{248,248,248}
+\newenvironment{Shaded}{\begin{snugshade}}{\end{snugshade}}
+\newcommand{\AlertTok}[1]{\textcolor[rgb]{0.94,0.16,0.16}{#1}}
+\newcommand{\AnnotationTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textbf{\textit{#1}}}}
+\newcommand{\AttributeTok}[1]{\textcolor[rgb]{0.13,0.29,0.53}{#1}}
+\newcommand{\BaseNTok}[1]{\textcolor[rgb]{0.00,0.00,0.81}{#1}}
+\newcommand{\BuiltInTok}[1]{#1}
+\newcommand{\CharTok}[1]{\textcolor[rgb]{0.31,0.60,0.02}{#1}}
+\newcommand{\CommentTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textit{#1}}}
+\newcommand{\CommentVarTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textbf{\textit{#1}}}}
+\newcommand{\ConstantTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{#1}}
+\newcommand{\ControlFlowTok}[1]{\textcolor[rgb]{0.13,0.29,0.53}{\textbf{#1}}}
+\newcommand{\DataTypeTok}[1]{\textcolor[rgb]{0.13,0.29,0.53}{#1}}
+\newcommand{\DecValTok}[1]{\textcolor[rgb]{0.00,0.00,0.81}{#1}}
+\newcommand{\DocumentationTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textbf{\textit{#1}}}}
+\newcommand{\ErrorTok}[1]{\textcolor[rgb]{0.64,0.00,0.00}{\textbf{#1}}}
+\newcommand{\ExtensionTok}[1]{#1}
+\newcommand{\FloatTok}[1]{\textcolor[rgb]{0.00,0.00,0.81}{#1}}
+\newcommand{\FunctionTok}[1]{\textcolor[rgb]{0.13,0.29,0.53}{\textbf{#1}}}
+\newcommand{\ImportTok}[1]{#1}
+\newcommand{\InformationTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textbf{\textit{#1}}}}
+\newcommand{\KeywordTok}[1]{\textcolor[rgb]{0.13,0.29,0.53}{\textbf{#1}}}
+\newcommand{\NormalTok}[1]{#1}
+\newcommand{\OperatorTok}[1]{\textcolor[rgb]{0.81,0.36,0.00}{\textbf{#1}}}
+\newcommand{\OtherTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{#1}}
+\newcommand{\PreprocessorTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textit{#1}}}
+\newcommand{\RegionMarkerTok}[1]{#1}
+\newcommand{\SpecialCharTok}[1]{\textcolor[rgb]{0.81,0.36,0.00}{\textbf{#1}}}
+\newcommand{\SpecialStringTok}[1]{\textcolor[rgb]{0.31,0.60,0.02}{#1}}
+\newcommand{\StringTok}[1]{\textcolor[rgb]{0.31,0.60,0.02}{#1}}
+\newcommand{\VariableTok}[1]{\textcolor[rgb]{0.00,0.00,0.00}{#1}}
+\newcommand{\VerbatimStringTok}[1]{\textcolor[rgb]{0.31,0.60,0.02}{#1}}
+\newcommand{\WarningTok}[1]{\textcolor[rgb]{0.56,0.35,0.01}{\textbf{\textit{#1}}}}
+\usepackage{graphicx}
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{% scales image to fit in text height/width
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi% select the smaller of both
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+% Set default figure placement to htbp
+\def\fps@figure{htbp}
+\makeatother
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+% fallback for those not using the hyperref driver hyperxmp:
+\makeatletter
+\@ifundefined{xmpquote}{\newcommand{\xmpquote}[1]{#1}}{}
+\makeatother
+\hypersetup{
+  pdftitle={Data Exploration \& Feature Selection},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{Data Exploration \& Feature Selection}
+\author{}
+\date{\vspace{-2.5em}}
+
+\begin{document}
+\maketitle
+
+\section{1. Load the final dataset}\label{load-the-final-dataset}
+
+\texttt{02\_build\_dataset.R} assembles the wide dataset from raw
+MoneyPuck files. \texttt{03\_select\_features.R} reduces it to 31
+columns with pooled 3-year rates, on-ice shares from raw counts, and
+deployment measures.
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\NormalTok{d }\OtherTok{\textless{}{-}} \FunctionTok{read\_csv}\NormalTok{(here}\SpecialCharTok{::}\FunctionTok{here}\NormalTok{(}\StringTok{"data/processed/model\_data.csv"}\NormalTok{), }\AttributeTok{show\_col\_types =} \ConstantTok{FALSE}\NormalTok{)}
+\FunctionTok{cat}\NormalTok{(}\FunctionTok{nrow}\NormalTok{(d), }\StringTok{"rows x"}\NormalTok{, }\FunctionTok{ncol}\NormalTok{(d), }\StringTok{"columns}\SpecialCharTok{\textbackslash{}n}\StringTok{"}\NormalTok{)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## 840 rows x 79 columns
+\end{verbatim}
+
+\section{2. Column reference}\label{column-reference}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\NormalTok{ref }\OtherTok{\textless{}{-}} \FunctionTok{read\_csv}\NormalTok{(here}\SpecialCharTok{::}\FunctionTok{here}\NormalTok{(}\StringTok{"data/processed/column\_reference.csv"}\NormalTok{), }\AttributeTok{show\_col\_types =} \ConstantTok{FALSE}\NormalTok{)}
+\NormalTok{ref }\SpecialCharTok{|\textgreater{}} \FunctionTok{select}\NormalTok{(name, group, type, description) }\SpecialCharTok{|\textgreater{}} \FunctionTok{print}\NormalTok{(}\AttributeTok{n =} \DecValTok{31}\NormalTok{)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 79 x 4
+##    name               group        type      description                        
+##    <chr>              <chr>        <chr>     <chr>                              
+##  1 playerId           id           integer   Unique player identifier           
+##  2 name               id           character Player full name                   
+##  3 target_season      id           factor    Target season (2024-25 or 2025-26) 
+##  4 team               id           character Player's team in the target season 
+##  5 team_lag1          id           character Player's team in the previous seas~
+##  6 birthDate          id           date      Date of birth                      
+##  7 gp                 filter       integer   Games played in target season (fil~
+##  8 gs_gp              response     numeric   Game Score per game in the target ~
+##  9 gs_lag1            gs_history   numeric   Game Score per game in season t-1  
+## 10 gs_lag2            gs_history   numeric   Game Score per game in season t-2  
+## 11 gs_lag3            gs_history   numeric   Game Score per game in season t-3  
+## 12 toi_3yr            pooled_rate  numeric   Average TOI per game across 3 prio~
+## 13 goals_3yr          pooled_rate  numeric   Goals per game (GP-weighted 3-year~
+## 14 xg_3yr             pooled_rate  numeric   Expected goals per game (GP-weight~
+## 15 shots_3yr          pooled_rate  numeric   Shots on goal per game (GP-weighte~
+## 16 a1_3yr             pooled_rate  numeric   Primary assists per game (GP-weigh~
+## 17 blocks_3yr         pooled_rate  numeric   Blocked shots per game (GP-weighte~
+## 18 net_pen_3yr        pooled_rate  numeric   Net penalties per game (drawn minu~
+## 19 oi_xg_pct_3yr      on_ice_share numeric   On-ice expected goals share (rebui~
+## 20 oi_corsi_pct_3yr   on_ice_share numeric   On-ice Corsi % (rebuilt from raw c~
+## 21 oi_fenwick_pct_3yr on_ice_share numeric   On-ice Fenwick % (rebuilt from raw~
+## 22 pp_share_3yr       deployment   numeric   Power-play share of total ice time 
+## 23 pk_share_3yr       deployment   numeric   Penalty-kill share of total ice ti~
+## 24 oz_start_pct_3yr   deployment   numeric   Offensive zone start % (deployment~
+## 25 gp_3yr             durability   integer   Total games played across 3 prior ~
+## 26 age                player       numeric   Age on October 1 of the target sea~
+## 27 position           player       factor    Position: Centre / Left wing / Rig~
+## 28 pos_group          player       factor    Position group: Forward / Defence  
+## 29 shoots             player       factor    Shooting hand: L / R               
+## 30 team_tier          team         factor    Target-season team's tier from pri~
+## 31 changed_team       team         factor    Whether the player changed teams (~
+## # i 48 more rows
+\end{verbatim}
+
+\section{3. Summary statistics}\label{summary-statistics}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{summary}\NormalTok{(d)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+##     playerId              name       target_season        team    
+##  Min.   :8470600   Length   :840   Length   :840   Length   :840  
+##  1st Qu.:8476463   N.unique :477   N.unique :  2   N.unique : 32  
+##  Median :8477986   N.blank  :  0   N.blank  :  0   N.blank  :  0  
+##  Mean   :8478038   Min.nchar:  8   Min.nchar:  7   Min.nchar:  3  
+##  3rd Qu.:8479992   Max.nchar: 21   Max.nchar:  7   Max.nchar:  3  
+##  Max.   :8483808                                                  
+##      team_lag1     birthDate                gp            gs_gp        
+##  Length   :840   Min.   :1985-01-21   Min.   :40.00   Min.   :-0.1630  
+##  N.unique : 32   1st Qu.:1993-01-03   1st Qu.:66.00   1st Qu.: 0.2625  
+##  N.blank  :  0   Median :1995-08-03   Median :76.00   Median : 0.4546  
+##  Min.nchar:  3   Mean   :1995-06-21   Mean   :71.86   Mean   : 0.5168  
+##  Max.nchar:  3   3rd Qu.:1998-02-24   3rd Qu.:81.00   3rd Qu.: 0.7405  
+##                  Max.   :2004-03-30   Max.   :85.00   Max.   : 1.8560  
+##     gs_lag1            gs_lag2            gs_lag3            toi_3yr      
+##  Min.   :-0.08985   Min.   :-0.09744   Min.   :-0.09744   Min.   : 8.385  
+##  1st Qu.: 0.30301   1st Qu.: 0.31496   1st Qu.: 0.33146   1st Qu.:15.193  
+##  Median : 0.49216   Median : 0.51260   Median : 0.49071   Median :17.667  
+##  Mean   : 0.54955   Mean   : 0.57265   Mean   : 0.57013   Mean   :17.546  
+##  3rd Qu.: 0.77548   3rd Qu.: 0.78994   3rd Qu.: 0.78779   3rd Qu.:19.838  
+##  Max.   : 1.88776   Max.   : 1.88776   Max.   : 1.84988   Max.   :25.719  
+##    goals_3yr            xg_3yr          shots_3yr          a1_3yr       
+##  Min.   :0.006061   Min.   :0.01636   Min.   :0.4336   Min.   :0.01538  
+##  1st Qu.:0.094787   1st Qu.:0.10210   1st Qu.:1.2683   1st Qu.:0.09990  
+##  Median :0.171702   Median :0.18448   Median :1.7381   Median :0.15829  
+##  Mean   :0.200165   Mean   :0.19788   Mean   :1.8789   Mean   :0.18570  
+##  3rd Qu.:0.280735   3rd Qu.:0.27551   3rd Qu.:2.3496   3rd Qu.:0.24314  
+##  Max.   :0.741228   Max.   :0.61082   Max.   :4.9083   Max.   :0.76444  
+##    blocks_3yr      net_pen_3yr        oi_xg_pct_3yr    oi_corsi_pct_3yr
+##  Min.   :0.1516   Min.   :-0.309735   Min.   :0.3360   Min.   :0.3617  
+##  1st Qu.:0.4259   1st Qu.:-0.068572   1st Qu.:0.4572   1st Qu.:0.4576  
+##  Median :0.6295   Median :-0.011664   Median :0.5094   Median :0.5143  
+##  Mean   :0.8667   Mean   :-0.008243   Mean   :0.5085   Mean   :0.5100  
+##  3rd Qu.:1.2697   3rd Qu.: 0.050329   3rd Qu.:0.5600   3rd Qu.:0.5574  
+##  Max.   :3.0190   Max.   : 0.361345   Max.   :0.6733   Max.   :0.6612  
+##  oi_fenwick_pct_3yr  pp_share_3yr       pk_share_3yr       oz_start_pct_3yr 
+##  Min.   :0.3604     Min.   :0.001088   Min.   :1.777e-05   Min.   :0.09962  
+##  1st Qu.:0.4612     1st Qu.:0.015602   1st Qu.:1.908e-02   1st Qu.:0.38278  
+##  Median :0.5122     Median :0.087799   Median :7.245e-02   Median :0.50664  
+##  Mean   :0.5096     Mean   :0.081856   Mean   :6.614e-02   Mean   :0.50527  
+##  3rd Qu.:0.5570     3rd Qu.:0.135858   3rd Qu.:1.042e-01   3rd Qu.:0.62401  
+##  Max.   :0.6468     Max.   :0.226083   Max.   :1.823e-01   Max.   :0.88956  
+##      gp_3yr           age             position       pos_group  
+##  Min.   : 90.0   Min.   :21.38   Length   :840   Length   :840  
+##  1st Qu.:198.0   1st Qu.:27.07   N.unique :  4   N.unique :  2  
+##  Median :220.0   Median :29.56   N.blank  :  0   N.blank  :  0  
+##  Mean   :213.1   Mean   :29.78   Min.nchar:  6   Min.nchar:  7  
+##  3rd Qu.:234.0   3rd Qu.:32.38   Max.nchar: 10   Max.nchar:  7  
+##  Max.   :248.0   Max.   :40.56                                  
+##        shoots        team_tier      changed_team    toi_lag1     
+##  Length   :840   Length   :840   Length   :840   Min.   : 7.431  
+##  N.unique :  2   N.unique :  3   N.unique :  2   1st Qu.:15.007  
+##  N.blank  :  0   N.blank  :  0   N.blank  :  0   Median :17.602  
+##  Min.nchar:  1   Min.nchar:  3   Min.nchar:  2   Mean   :17.523  
+##  Max.nchar:  1   Max.nchar:  6   Max.nchar:  3   3rd Qu.:19.967  
+##                                                  Max.   :25.892  
+##     toi_lag2         toi_lag3        goals_lag1        goals_lag2     
+##  Min.   : 7.724   Min.   : 8.493   Min.   :0.00000   Min.   :0.00000  
+##  1st Qu.:15.180   1st Qu.:14.849   1st Qu.:0.08214   1st Qu.:0.08904  
+##  Median :17.574   Median :17.506   Median :0.15881   Median :0.16667  
+##  Mean   :17.547   Mean   :17.445   Mean   :0.19277   Mean   :0.20089  
+##  3rd Qu.:19.934   3rd Qu.:19.923   3rd Qu.:0.27339   3rd Qu.:0.28439  
+##  Max.   :26.380   Max.   :26.380   Max.   :0.85185   Max.   :0.85185  
+##    goals_lag3         xg_lag1           xg_lag2           xg_lag3       
+##  Min.   :0.00000   Min.   :0.01083   Min.   :0.01083   Min.   :0.01417  
+##  1st Qu.:0.08955   1st Qu.:0.09272   1st Qu.:0.09569   1st Qu.:0.09933  
+##  Median :0.16667   Median :0.17623   Median :0.18226   Median :0.17836  
+##  Mean   :0.20344   Mean   :0.19456   Mean   :0.20046   Mean   :0.19680  
+##  3rd Qu.:0.28571   3rd Qu.:0.27676   3rd Qu.:0.27990   3rd Qu.:0.26995  
+##  Max.   :0.82192   Max.   :0.65638   Max.   :0.65638   Max.   :0.64797  
+##    shots_lag1       shots_lag2       shots_lag3        a1_lag1       
+##  Min.   :0.3684   Min.   :0.4167   Min.   :0.4091   Min.   :0.00000  
+##  1st Qu.:1.1798   1st Qu.:1.2759   1st Qu.:1.3322   1st Qu.:0.09091  
+##  Median :1.6547   Median :1.7561   Median :1.7630   Median :0.15584  
+##  Mean   :1.7900   Mean   :1.9058   Mean   :1.9338   Mean   :0.18156  
+##  3rd Qu.:2.2579   3rd Qu.:2.3902   3rd Qu.:2.4503   3rd Qu.:0.24390  
+##  Max.   :4.9390   Max.   :5.1549   Max.   :5.1549   Max.   :0.81579  
+##     a1_lag2           a1_lag3           a2_lag1           a2_lag2       
+##  Min.   :0.00000   Min.   :0.00000   Min.   :0.00000   Min.   :0.00000  
+##  1st Qu.:0.09655   1st Qu.:0.09804   1st Qu.:0.07882   1st Qu.:0.08537  
+##  Median :0.15873   Median :0.15873   Median :0.12579   Median :0.12821  
+##  Mean   :0.18744   Mean   :0.18634   Mean   :0.14384   Mean   :0.14757  
+##  3rd Qu.:0.25404   3rd Qu.:0.25000   3rd Qu.:0.18847   3rd Qu.:0.19753  
+##  Max.   :0.81579   Max.   :0.75000   Max.   :0.53247   Max.   :0.53247  
+##     a2_lag3         blocks_lag1      blocks_lag2       blocks_lag3    
+##  Min.   :0.00000   Min.   :0.1375   Min.   :0.07895   Min.   :0.1045  
+##  1st Qu.:0.07882   1st Qu.:0.4398   1st Qu.:0.41975   1st Qu.:0.3780  
+##  Median :0.12857   Median :0.6866   Median :0.63374   Median :0.5988  
+##  Mean   :0.14725   Mean   :0.9025   Mean   :0.88057   Mean   :0.8092  
+##  3rd Qu.:0.19753   3rd Qu.:1.2979   3rd Qu.:1.27714   3rd Qu.:1.1595  
+##  Max.   :0.50000   Max.   :3.0000   Max.   :3.16883   Max.   :2.6316  
+##   net_pen_lag1       net_pen_lag2        net_pen_lag3        net_fo_lag1      
+##  Min.   :-0.50000   Min.   :-0.500000   Min.   :-0.333333   Min.   :-2.66129  
+##  1st Qu.:-0.08202   1st Qu.:-0.085366   1st Qu.:-0.076923   1st Qu.:-0.11637  
+##  Median :-0.01307   Median :-0.013423   Median : 0.000000   Median : 0.00000  
+##  Mean   :-0.01150   Mean   :-0.009819   Mean   :-0.005573   Mean   : 0.04913  
+##  3rd Qu.: 0.05575   3rd Qu.: 0.061728   3rd Qu.: 0.064103   3rd Qu.: 0.00000  
+##  Max.   : 0.33871   Max.   : 0.400000   Max.   : 0.437500   Max.   : 3.75610  
+##   net_fo_lag2        net_fo_lag3       oi_xg_pct_lag1   oi_xg_pct_lag2  
+##  Min.   :-1.83099   Min.   :-2.70732   Min.   :0.2844   Min.   :0.2844  
+##  1st Qu.:-0.13453   1st Qu.:-0.13453   1st Qu.:0.4565   1st Qu.:0.4517  
+##  Median : 0.00000   Median : 0.00000   Median :0.5073   Median :0.5095  
+##  Mean   : 0.02261   Mean   :-0.01659   Mean   :0.5064   Mean   :0.5094  
+##  3rd Qu.: 0.00000   3rd Qu.: 0.00000   3rd Qu.:0.5627   3rd Qu.:0.5686  
+##  Max.   : 3.75610   Max.   : 3.59494   Max.   :0.6997   Max.   :0.6997  
+##  oi_xg_pct_lag3   oi_corsi_pct_lag1 oi_corsi_pct_lag2 oi_corsi_pct_lag3
+##  Min.   :0.3049   Min.   :0.3424    Min.   :0.3429    Min.   :0.3513   
+##  1st Qu.:0.4548   1st Qu.:0.4573    1st Qu.:0.4564    1st Qu.:0.4616   
+##  Median :0.5122   Median :0.5103    Median :0.5132    Median :0.5163   
+##  Mean   :0.5104   Mean   :0.5081    Mean   :0.5106    Mean   :0.5119   
+##  3rd Qu.:0.5618   3rd Qu.:0.5594    3rd Qu.:0.5647    3rd Qu.:0.5608   
+##  Max.   :0.6822   Max.   :0.6787    Max.   :0.6702    Max.   :0.6663   
+##  oi_fenwick_pct_lag1 oi_fenwick_pct_lag2 oi_fenwick_pct_lag3
+##  Min.   :0.3363      Min.   :0.3399      Min.   :0.3536     
+##  1st Qu.:0.4587      1st Qu.:0.4571      1st Qu.:0.4621     
+##  Median :0.5108      Median :0.5127      Median :0.5129     
+##  Mean   :0.5074      Mean   :0.5101      Mean   :0.5117     
+##  3rd Qu.:0.5574      3rd Qu.:0.5620      3rd Qu.:0.5595     
+##  Max.   :0.6702      Max.   :0.6614      Max.   :0.6558     
+##  pp_share_lag1       pp_share_lag2       pp_share_lag3       pk_share_lag1     
+##  Min.   :0.0002407   Min.   :0.0002407   Min.   :0.0004758   Min.   :0.000000  
+##  1st Qu.:0.0077303   1st Qu.:0.0098405   1st Qu.:0.0128059   1st Qu.:0.008338  
+##  Median :0.0805212   Median :0.0892745   Median :0.0887846   Median :0.072607  
+##  Mean   :0.0775962   Mean   :0.0835087   Mean   :0.0827877   Mean   :0.065726  
+##  3rd Qu.:0.1353437   3rd Qu.:0.1420355   3rd Qu.:0.1367271   3rd Qu.:0.104509  
+##  Max.   :0.2298481   Max.   :0.2298481   Max.   :0.2226479   Max.   :0.192209  
+##  pk_share_lag2     pk_share_lag3      oz_start_pct_lag1 oz_start_pct_lag2
+##  Min.   :0.00000   Min.   :0.000000   Min.   :0.08915   Min.   :0.08807  
+##  1st Qu.:0.01115   1st Qu.:0.009003   1st Qu.:0.37655   1st Qu.:0.37933  
+##  Median :0.07501   Median :0.063795   Median :0.50050   Median :0.51221  
+##  Mean   :0.06757   Mean   :0.062150   Mean   :0.49866   Mean   :0.50610  
+##  3rd Qu.:0.10890   3rd Qu.:0.101831   3rd Qu.:0.62488   3rd Qu.:0.62974  
+##  Max.   :0.20777   Max.   :0.207775   Max.   :0.92287   Max.   :0.89831  
+##  oz_start_pct_lag3    gp_lag1         gp_lag2         gp_lag3     
+##  Min.   :0.1081    Min.   :20.00   Min.   :20.00   Min.   :20.00  
+##  1st Qu.:0.3994    1st Qu.:68.00   1st Qu.:66.00   1st Qu.:63.00  
+##  Median :0.5213    Median :77.00   Median :77.00   Median :75.00  
+##  Mean   :0.5161    Mean   :72.22   Mean   :71.44   Mean   :69.43  
+##  3rd Qu.:0.6376    3rd Qu.:81.00   3rd Qu.:81.00   3rd Qu.:80.00  
+##  Max.   :0.9052    Max.   :85.00   Max.   :84.00   Max.   :84.00
+\end{verbatim}
+
+\section{4. Response variable}\label{response-variable}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{summary}\NormalTok{(d}\SpecialCharTok{$}\NormalTok{gs\_gp)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+##    Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+## -0.1630  0.2625  0.4546  0.5168  0.7405  1.8560
+\end{verbatim}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{hist}\NormalTok{(d}\SpecialCharTok{$}\NormalTok{gs\_gp, }\AttributeTok{breaks =} \DecValTok{40}\NormalTok{, }\AttributeTok{main =} \StringTok{"Game Score per Game"}\NormalTok{, }\AttributeTok{xlab =} \StringTok{"gs\_gp"}\NormalTok{)}
+\end{Highlighting}
+\end{Shaded}
+
+\pandocbounded{\includegraphics[keepaspectratio]{C:/Users/gibbd/Desktop/2026-27 School/Stats Modelling/nhl-goal-projection/output/knits/pdf/explore_files/figure-latex/response-1.pdf}}
+
+\section{5. Categorical summaries}\label{categorical-summaries}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{count}\NormalTok{(d, target\_season)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 2 x 2
+##   target_season     n
+##   <chr>         <int>
+## 1 2024-25         419
+## 2 2025-26         421
+\end{verbatim}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{count}\NormalTok{(d, position)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 4 x 2
+##   position       n
+##   <chr>      <int>
+## 1 Centre       299
+## 2 Defence      273
+## 3 Left wing    145
+## 4 Right wing   123
+\end{verbatim}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{count}\NormalTok{(d, pos\_group)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 2 x 2
+##   pos_group     n
+##   <chr>     <int>
+## 1 Defence     273
+## 2 Forward     567
+\end{verbatim}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{count}\NormalTok{(d, shoots)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 2 x 2
+##   shoots     n
+##   <chr>  <int>
+## 1 L        534
+## 2 R        306
+\end{verbatim}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\FunctionTok{count}\NormalTok{(d, changed\_team, team\_tier)}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## # A tibble: 6 x 3
+##   changed_team team_tier     n
+##   <chr>        <chr>     <int>
+## 1 No           Bottom      156
+## 2 No           Middle      214
+## 3 No           Top         233
+## 4 Yes          Bottom       74
+## 5 Yes          Middle       76
+## 6 Yes          Top          87
+\end{verbatim}
+
+\section{6. Predictor correlations with
+response}\label{predictor-correlations-with-response}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\NormalTok{num\_preds }\OtherTok{\textless{}{-}}\NormalTok{ d }\SpecialCharTok{|\textgreater{}}
+  \FunctionTok{select}\NormalTok{(}\FunctionTok{where}\NormalTok{(is.numeric), }\SpecialCharTok{{-}}\NormalTok{playerId, }\SpecialCharTok{{-}}\NormalTok{gp) }\SpecialCharTok{|\textgreater{}}
+  \FunctionTok{select}\NormalTok{(}\SpecialCharTok{{-}}\NormalTok{gs\_gp)}
+\NormalTok{cors }\OtherTok{\textless{}{-}} \FunctionTok{sort}\NormalTok{(}\FunctionTok{cor}\NormalTok{(num\_preds, d}\SpecialCharTok{$}\NormalTok{gs\_gp)[,}\DecValTok{1}\NormalTok{], }\AttributeTok{decreasing =} \ConstantTok{TRUE}\NormalTok{)}
+\FunctionTok{data.frame}\NormalTok{(}\AttributeTok{predictor =} \FunctionTok{names}\NormalTok{(cors), }\AttributeTok{r =} \FunctionTok{round}\NormalTok{(cors, }\DecValTok{4}\NormalTok{))}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+##                               predictor       r
+## gs_lag1                         gs_lag1  0.8650
+## gs_lag2                         gs_lag2  0.8022
+## a1_3yr                           a1_3yr  0.7874
+## shots_lag1                   shots_lag1  0.7826
+## shots_3yr                     shots_3yr  0.7756
+## a1_lag1                         a1_lag1  0.7581
+## shots_lag2                   shots_lag2  0.7486
+## gs_lag3                         gs_lag3  0.7440
+## oi_fenwick_pct_3yr   oi_fenwick_pct_3yr  0.7391
+## oi_corsi_pct_3yr       oi_corsi_pct_3yr  0.7381
+## goals_3yr                     goals_3yr  0.7333
+## oi_fenwick_pct_lag1 oi_fenwick_pct_lag1  0.7258
+## oi_corsi_pct_lag1     oi_corsi_pct_lag1  0.7253
+## pp_share_lag1             pp_share_lag1  0.7175
+## oi_xg_pct_3yr             oi_xg_pct_3yr  0.7171
+## a1_lag2                         a1_lag2  0.7156
+## pp_share_3yr               pp_share_3yr  0.7153
+## goals_lag1                   goals_lag1  0.7142
+## shots_lag3                   shots_lag3  0.6941
+## oi_xg_pct_lag1           oi_xg_pct_lag1  0.6939
+## goals_lag2                   goals_lag2  0.6834
+## pp_share_lag2             pp_share_lag2  0.6801
+## oi_corsi_pct_lag2     oi_corsi_pct_lag2  0.6799
+## a1_lag3                         a1_lag3  0.6790
+## oi_fenwick_pct_lag2 oi_fenwick_pct_lag2  0.6752
+## xg_lag1                         xg_lag1  0.6738
+## xg_3yr                           xg_3yr  0.6676
+## pp_share_lag3             pp_share_lag3  0.6643
+## goals_lag3                   goals_lag3  0.6540
+## a2_lag1                         a2_lag1  0.6521
+## xg_lag2                         xg_lag2  0.6419
+## oi_corsi_pct_lag3     oi_corsi_pct_lag3  0.6333
+## oi_xg_pct_lag2           oi_xg_pct_lag2  0.6294
+## a2_lag2                         a2_lag2  0.6251
+## oz_start_pct_lag1     oz_start_pct_lag1  0.6204
+## oi_fenwick_pct_lag3 oi_fenwick_pct_lag3  0.6190
+## oz_start_pct_3yr       oz_start_pct_3yr  0.6188
+## xg_lag3                         xg_lag3  0.6185
+## oi_xg_pct_lag3           oi_xg_pct_lag3  0.5785
+## oz_start_pct_lag2     oz_start_pct_lag2  0.5760
+## a2_lag3                         a2_lag3  0.5670
+## oz_start_pct_lag3     oz_start_pct_lag3  0.5376
+## toi_lag1                       toi_lag1  0.4454
+## net_pen_3yr                 net_pen_3yr  0.4317
+## toi_3yr                         toi_3yr  0.4218
+## toi_lag2                       toi_lag2  0.4105
+## net_pen_lag1               net_pen_lag1  0.3861
+## net_pen_lag2               net_pen_lag2  0.3710
+## net_pen_lag3               net_pen_lag3  0.3660
+## toi_lag3                       toi_lag3  0.3592
+## gp_3yr                           gp_3yr  0.2485
+## gp_lag1                         gp_lag1  0.1925
+## gp_lag2                         gp_lag2  0.1776
+## gp_lag3                         gp_lag3  0.1494
+## net_fo_lag1                 net_fo_lag1  0.0899
+## net_fo_lag2                 net_fo_lag2  0.0627
+## net_fo_lag3                 net_fo_lag3  0.0359
+## age                                 age -0.1386
+## blocks_lag3                 blocks_lag3 -0.2359
+## blocks_lag1                 blocks_lag1 -0.2407
+## blocks_lag2                 blocks_lag2 -0.2477
+## blocks_3yr                   blocks_3yr -0.2501
+## pk_share_lag3             pk_share_lag3 -0.3426
+## pk_share_lag1             pk_share_lag1 -0.3947
+## pk_share_lag2             pk_share_lag2 -0.3967
+## pk_share_3yr               pk_share_3yr -0.4200
+\end{verbatim}
+
+\section{7. Missing values}\label{missing-values}
+
+\begin{Shaded}
+\begin{Highlighting}[]
+\NormalTok{na\_counts }\OtherTok{\textless{}{-}} \FunctionTok{colSums}\NormalTok{(}\FunctionTok{is.na}\NormalTok{(d))}
+\ControlFlowTok{if}\NormalTok{ (}\FunctionTok{any}\NormalTok{(na\_counts }\SpecialCharTok{\textgreater{}} \DecValTok{0}\NormalTok{)) \{}
+  \FunctionTok{data.frame}\NormalTok{(}\AttributeTok{column =} \FunctionTok{names}\NormalTok{(na\_counts[na\_counts }\SpecialCharTok{\textgreater{}} \DecValTok{0}\NormalTok{]),}
+             \AttributeTok{n\_missing =}\NormalTok{ na\_counts[na\_counts }\SpecialCharTok{\textgreater{}} \DecValTok{0}\NormalTok{])}
+\NormalTok{\} }\ControlFlowTok{else}\NormalTok{ \{}
+  \FunctionTok{cat}\NormalTok{(}\StringTok{"No missing values.}\SpecialCharTok{\textbackslash{}n}\StringTok{"}\NormalTok{)}
+\NormalTok{\}}
+\end{Highlighting}
+\end{Shaded}
+
+\begin{verbatim}
+## No missing values.
+\end{verbatim}
+
+\end{document}

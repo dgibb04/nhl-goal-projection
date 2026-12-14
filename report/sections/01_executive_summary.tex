@@ -5,7 +5,7 @@ Hockey players contribute through scoring, playmaking, drawing penalties,
 defending and winning faceoffs. Hockey's Game Score, introduced by Dom
 Luszczyszyn in 2016~\cite{luszczyszyn2016}, draws on John Hollinger's
 basketball adaptation of Bill James's baseball statistic. It combines
-weighted contributions into a measure on a scale comparable to points.
+weighted contributions into a measure on a scale comparable to points, which is the longstanding way players have been evaluated at a glance.
 Dividing a skater's season Game Score by games played gives the response
 used in this study.
 
@@ -13,8 +13,14 @@ This study examines whether a skater's previous three seasons and team
 context can predict his Game Score per game the following season.
 MoneyPuck skater season summaries from 2021--22 through
 2025--26~\cite{moneypuck} were joined to NHL standings~\cite{nhlstandings},
-producing 840 player-seasons from 476 distinct skaters. A multiple linear
-regression was developed on 2024--25 and evaluated on the 2025--26 holdout.
+producing 840 player-seasons from 476 distinct skaters after filtering for minimum games played.
+
+On 2024--25, the analysis explored scoring, defensive and deployment
+measures, then compared a full regression and four forward selection
+rules against two last-season benchmarks. Model refinement tested lag
+weights, overlapping predictors, nonlinear terms and interactions.
+Residual variance, influence and sensitivity checks preceded validation
+on the 2025--26 holdout and a two-season refit for interpretation.
 
 \begin{enumerate}
   \setlength{\itemsep}{0.3em}
@@ -31,7 +37,7 @@ regression was developed on 2024--25 and evaluated on the 2025--26 holdout.
     The final model also weighted each season by games played
     (Section~\ref{sec:building}).
 
-  \item \textbf{Team context added predictive information.}
+  \item \textbf{Team context improved model fit.}
     In the refit on both seasons, a team change was associated with 0.058
     lower Game Score per game, while a 10-percentage-point increase in the
     destination team's prior-season points percentage was associated with

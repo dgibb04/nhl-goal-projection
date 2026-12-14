@@ -41,8 +41,8 @@ the largest Cook's distance (0.062), combining relatively high
 leverage (0.072) with an underprediction of 0.46. Thirteen skaters
 exceeded the leverage threshold of $2p/n=0.062$.
 
-Connor McDavid, the NHL's most productive player, led the
-training sample in weighted primary assists per game. His unusual
+Connor McDavid led the training sample in weighted primary assists per
+game. His unusual
 offensive profile helps explain why he had the highest leverage (0.096).
 
 Alex Ovechkin also had elevated leverage (0.068). At 39, he was one
@@ -67,10 +67,11 @@ expected goals in all three prior seasons showed little systematic
 underprediction (Figure~\ref{fig:finishing-check}). Adding prior goals
 above expected changed LOO RMSE from 0.1512 to 0.1510 and increased BIC.
 The finishing checks point to individual misses with little evidence of
-a systematic bias. Other large errors had a different plausible explanation.
-For example, the model overpredicted Steven Stamkos by 0.35 in his first
-season with Nashville, when a change in linemates, ice time or role could
-alter how his past production carried forward, especially for a player who is aging, and whose past production came playing alongside generational superstar Nikita Kucherov on the power play.
+a systematic bias. Steven Stamkos was overpredicted by 0.35 in his first
+season with Nashville. In Tampa Bay, he had played alongside Nikita
+Kucherov on the power play~\cite{mishkin2018stamkos}. For an established
+veteran, a change in linemates and power-play role is a plausible reason
+for a drop in production.
 
 % Figure from the finishing-split chunk of analysis/05_pass4_diagnostics.Rmd.
 \begin{figure}[htbp]
@@ -86,23 +87,27 @@ Refitting without the 24 Cook's distance flags preserved coefficient
 signs and nominal 5\% significance decisions. The largest change was
 0.80 of an original standard error. All observations were retained.
 
-Six nearby specifications gave training LOO RMSEs from 0.1513 to 0.1526,
-against 0.1512 for the selected model. Coefficients retained with the same
-interpretation kept their signs and nominal 5\% significance. Adding
-age squared gave little evidence of curvature ($p=0.560$), supporting the
-simpler linear age term.
+Six sensitivity fits varied the season or games-played weights, removed
+goal share, added age squared, or restored team tier. Training LOO RMSEs
+were 0.1513--0.1526, versus 0.1512 for the selected model. Coefficients with
+comparable interpretations kept their signs and nominal 5\% significance.
+The quadratic age term gave $p=0.560$
+(\notebookref{holdout}{holdout and refit notebook}).
 
 \subsection{Holdout validation}
 
-The frozen 2024--25 fit was evaluated on 421 skaters in 2025--26.
+Before scoring the holdout, success was defined as lower RMSE than both
+benchmarks and a paired squared-error test against the last-season
+regression with $p<0.05$. The frozen 2024--25 fit was evaluated on
+421 skaters in 2025--26.
 It had the smallest RMSE and MAE in Table~\ref{tab:holdout}. The paired
 comparison with the last-season regression gave a mean squared-error
 reduction of 0.00316 (95\% CI 0.00040--0.00592, $p=0.025$). The paired
 comparison with the carry-forward benchmark gave $p=0.086$. Holdout RMSE
-was about 6\% lower than both benchmarks, and the model accounted for
-about 77\% of the holdout variation. RMSE rose from 0.1512 in training
-LOO to 0.1601 in the holdout, where the model underpredicted by 0.013
-Game Score per game on average.
+was about 6\% lower than both benchmarks and fell from 0.1679 for the
+initial AIC-selected model to 0.1601 after refinement. The selected model
+explained about 77\% of holdout variation and underpredicted by 0.013
+Game Score per game on average. Its training LOO RMSE was 0.1512.
 
 \begin{table}[htbp]
   \centering

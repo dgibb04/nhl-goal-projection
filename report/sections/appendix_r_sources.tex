@@ -1,0 +1,43 @@
+\clearpage
+\section{Supporting R Code}\label{app:r-sources}
+
+These listings contain the annotated scripts used to build the data, fit
+and log the models, and generate the report outputs. The project startup
+file and generated \texttt{renv} bootstrap follow the analysis scripts,
+along with the Lua filter that formats the notebook tables for PDF.
+All original files are also in the attached source archive.
+
+\lstset{
+  language=R,
+  basicstyle=\small\ttfamily,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\scriptsize\ttfamily,
+  numbersep=8pt,
+  breaklines=true,
+  postbreak=\mbox{\(\hookrightarrow\)\space},
+  literate={×}{{$\times$}}1
+}
+
+\newcommand{\rsource}[2]{%
+  \subsection{\texorpdfstring{\texttt{\detokenize{#1}}}{#2}}%
+  \label{source:#1}%
+  \lstinputlisting{../#1}%
+}
+
+\rsource{report/reproduce.R}{Reproduction driver}
+\rsource{R/01_get_standings.R}{Download the standings snapshot}
+\rsource{R/02_build_dataset.R}{Build the analysis dataset}
+\rsource{R/03_select_features.R}{Construct and screen predictors}
+\rsource{R/04_pass2_features.R}{Construct team context variables}
+\rsource{R/selection_helpers.R}{Model selection utilities}
+\rsource{R/model_log.R}{Model logging utilities}
+\rsource{report/build_section4_figure.R}{Generate the lag-weight figure}
+\rsource{.Rprofile}{Project startup}
+\rsource{renv/activate.R}{Generated renv bootstrap}
+
+\subsection{\texorpdfstring{\texttt{\detokenize{report/knit_table_layout.lua}}}{PDF table layout filter}}
+\label{source:pdf-table-layout}
+\lstinputlisting[language={[5.2]Lua}]{../report/knit_table_layout.lua}

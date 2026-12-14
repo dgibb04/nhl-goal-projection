@@ -8,11 +8,13 @@ last-season Game Score per game. On the 419 training observations, its RMSE
 was 0.181 Game Score per game and it overpredicted by 0.046 on average.
 The last-season regression uses last season's Game Score per game as its
 sole predictor. Its slope of 0.82 (95\% CI 0.78 to 0.87) indicates regression toward
-the mean. A difference of 0.10 between two otherwise unadjusted last-season
-scores corresponds to a predicted difference of 0.082. The regression's
+the mean. Two skaters whose scores were 0.10 apart last season are
+predicted to be about 0.08 apart this season. The regression's
 $R^2$ was 0.754 and its leave-one-out (LOO) RMSE was 0.165.
 
-Lagged Game Score was reserved for the benchmarks. The initial multiple
+Lagged Game Score was reserved for the benchmarks. This let the regression
+test whether the individual components of performance offered an advantage
+over the overall score. The initial multiple
 regression used all 16 candidate statistics from each of the three prior
 seasons, age and age squared, and categorical indicators:
 \[
@@ -41,12 +43,13 @@ replaced by the continuous points-percentage measure.
 
 \subsection{Forward selection}
 
-Each search started from the intercept-only model. At each step, a trial
+The initial screen fitted each candidate group on its own. Each forward
+search then started from the intercept-only model. At each step, a trial
 model was fitted for every remaining predictor group by adding that group
 to the current model. The partial $F$ rule chose the group with the smallest
 $p$-value below 0.20. The AIC and BIC rules chose the group with the lowest
-resulting AIC and BIC, respectively. AIC could not increase, and BIC had to
-decrease by at least two points. The adjusted $R^2$ rule chose the group with
+resulting AIC and BIC, respectively. AIC decreased at each retained step,
+and BIC had to decrease by at least two points. The adjusted $R^2$ rule chose the group with
 the highest resulting adjusted $R^2$, provided it did not decrease. The
 chosen group was retained for the next step. If no group met the rule,
 the search stopped.
@@ -73,7 +76,7 @@ four forward fits, so it was used for refinement.
     Forward selection, BIC   & 15 & 0.767 & $-333.6$ & $-269.0$ & 0.1626 \\
     Forward selection, AIC   & 31 & 0.793 & $-366.9$ & $-237.7$ & 0.1574 \\
     Forward selection, $F$   & 34 & 0.794 & $-366.1$ & $-224.8$ & 0.1578 \\
-    Forward selection, adj. $R^2$ & 45 & 0.796 & $-359.9$ & $-174.2$ & 0.1596 \\
+    Forward selection, adj. $R^2$ & 45 & 0.796 & $-360.0$ & $-174.2$ & 0.1596 \\
     Team points percentage   & 30 & 0.794 & $-371.1$ & $-245.9$ & 0.1566 \\
     Linear age               & 29 & 0.795 & $-372.7$ & $-251.6$ & 0.1563 \\
     Fixed lag weights        & 13 & 0.795 & $-388.5$ & $-331.9$ & 0.1521 \\
@@ -86,10 +89,11 @@ four forward fits, so it was used for refinement.
 \subsection{Team context and age}
 
 Replacing tier with the destination team's prior-season points percentage
-lowered BIC by 8.3 and used one fewer coefficient. Checks of old-team
+lowered BIC by 8.3 and used one fewer coefficient. The paired comparison
+of leave-one-out squared errors gave $p=0.51$. Checks of old-team
 strength, direction of the move and earlier team history did not support
 adding those terms. Adding age squared to linear age gave $p=0.55$ and
-increased BIC by 5.7. Alternative age curves offered little improvement
+increased BIC by 5.7. Hinge and spline age curves offered little improvement
 in this sample, so age was kept linear over the range represented by
 established skaters. HockeyViz's aging curves account for changes in who
 is observed in the NHL as skaters enter and leave the league~\cite{mccurdy2022age}.
@@ -125,16 +129,21 @@ weight by the games played, giving shorter seasons less influence:
 After pooling the lags, on-ice Corsi and expected-goal shares remained
 highly correlated ($r=0.96$, VIFs 15.8 and 12.3). Dropping expected-goal
 share reduced Corsi's VIF to 5.2 and lowered BIC by 2.7, with little change
-in LOO RMSE. In the final model, the largest VIFs were 8.2 for goals and
-7.2 for Corsi share.
+in LOO RMSE. Relative Corsi (on-ice minus off-ice share) was also tested.
+Replacing raw Corsi with it raised BIC by 29.8. In the final model, the
+largest VIFs were 8.2 for goals and 7.2 for Corsi share.
 
 \subsection{Nonlinearity and transformations}
 
 Component-plus-residual plots showed mild bends at the extremes for some
 predictors. The natural spline comparisons had Bonferroni-adjusted
-$p$-values of at least 0.47 and raised BIC. Checks of the omitted statistics
-also supported keeping the simpler model. The Box--Cox response
-transformation is assessed in Section~\ref{sec:validation}.
+$p$-values of at least 0.47 and raised BIC. The
+\notebookref{pass2}{refinement notebook} also retested seven omitted
+predictors as linear and spline terms, including power-play and penalty-kill
+shares, ice time per game and net faceoffs. None lowered BIC, and the
+largest LOO RMSE gain was 0.0003 (ice time). Goals and assists may already
+capture some of the extra production that power-play minutes enable.
+Box--Cox is assessed in Section~\ref{sec:validation}.
 
 On-ice goal share was retained after games-played weighting ($p=0.011$).
 Its negative coefficient means that higher past goal share at the same
@@ -143,9 +152,12 @@ with some of the difference between goals and shots failing to persist.
 
 \subsection{Interactions}
 
-Planned interaction tests used Holm adjustment within each family. The
-closest results were team change by production (raw $p=0.042$, adjusted
-$p=0.21$) and age by production (raw $p=0.044$, adjusted $p=0.13$).
+The \notebookref{interactions}{interaction analysis} tested whether
+changing teams altered how prior production and power-play share carried
+over. Planned tests used Holm adjustment within each family. The closest
+results were team change by weighted points per game (raw
+$p=0.042$, adjusted $p=0.21$) and age by the same production measure (raw
+$p=0.044$, adjusted $p=0.13$).
 A Chow test gave $p=0.52$ for separate slopes by position group. None of the
 66 pairs in the exploratory screen passed the Bonferroni adjustment, so
 the additive specification was retained.

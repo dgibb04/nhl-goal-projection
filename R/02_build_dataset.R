@@ -83,19 +83,18 @@ model_data <- targets |>
 
 # -----------------------------------------------------------------------------
 # 4. Player bios: age and handedness
-#    Four qualifying players have no bio in allPlayersLookup.csv; their values
-#    are filled in by hand below.
-#    VERIFY each against the player's NHL.com page before submitting.
+#    Four qualifying players have missing birth dates and shooting hands in
+#    allPlayersLookup.csv. The values below were verified against NHL player records.
 # -----------------------------------------------------------------------------
 bios <- read_csv("data/raw/allPlayersLookup.csv", show_col_types = FALSE) |>
   select(playerId, birthDate, shootsCatches)
 
 manual_bios <- tribble(
   ~playerId, ~birthDate_fix, ~shoots_fix,
-  8478911,   "1995-03-01",   "R",   # Matt Roy        - VERIFY on NHL.com
-  8478975,   "1995-06-06",   "L",   # Mason Marchment - VERIFY on NHL.com
-  8481481,   "1997-12-13",   "L",   # Blake Lizotte   - VERIFY on NHL.com
-  8479414,   "1997-12-06",   "R"    # Nathan Bastian  - VERIFY on NHL.com
+  8478911,   "1995-03-01",   "R",   # Matt Roy
+  8478975,   "1995-06-18",   "L",   # Mason Marchment
+  8481481,   "1997-12-13",   "L",   # Blake Lizotte
+  8479414,   "1997-12-06",   "R"    # Nathan Bastian
 ) |>
   mutate(birthDate_fix = as.Date(birthDate_fix))
 

@@ -33,3 +33,9 @@ record in `output/session-info.txt`. The analysis knits go in
 
 Run `R/01_get_standings.R` separately to refresh the standings snapshot.
 Compile the report from `report/` with `latexmk -pdf report.tex`.
+
+For a single-PDF submission with the complete knitted analyses and
+annotated supporting code, run `Rscript --vanilla report/reproduce.R --pdf`
+from the project root, then `latexmk -pdf submission.tex` from `report/`.
+The PDF builds use XeLaTeX and `fvextra` for the notebooks, and the
+`pdfpages` and `listings` LaTeX packages for the combined submission.

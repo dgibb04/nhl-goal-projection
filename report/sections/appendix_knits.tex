@@ -1,0 +1,44 @@
+\section{Knitted R Markdown Analyses}\label{app:knits}
+
+Each knit shows the R code and the resulting tables, figures and
+diagnostics. The upper margin identifies the notebook and the page in
+this report. The six notebooks appear in the order used to reproduce
+the analysis. The report uses the computed output wherever a working
+notebook contains a draft note.
+
+\begin{tabular}{@{}llr@{}}
+\toprule
+Appendix & Notebook & Page \\
+\midrule
+B.1 & \hyperref[knit:explore]{Data exploration} & \pageref{knit:explore} \\
+B.2 & \hyperref[knit:modelling]{Initial modelling and selection} & \pageref{knit:modelling} \\
+B.3 & \hyperref[knit:pass2]{Model refinement} & \pageref{knit:pass2} \\
+B.4 & \hyperref[knit:interactions]{Interaction tests} & \pageref{knit:interactions} \\
+B.5 & \hyperref[knit:diagnostics]{Diagnostics and influence} & \pageref{knit:diagnostics} \\
+B.6 & \hyperref[knit:holdout]{Holdout and final refit} & \pageref{knit:holdout} \\
+\bottomrule
+\end{tabular}
+
+\newcommand{\analysisKnit}[4]{%
+  \includepdf[
+    pages=-,
+    scale=0.88,
+    addtotoc={1,subsection,2,{#2},#3},
+    pagecommand={%
+      \thispagestyle{empty}%
+      \AddToShipoutPictureFG*{%
+        \AtPageUpperLeft{%
+          \put(72,-35){\makebox[468pt][l]{%
+            \footnotesize\bfseries Appendix B.#1\quad #2\hfill Page \thepage}}%
+        }%
+      }%
+    }
+  ]{../output/knits/pdf/#4.pdf}%
+}
+
+\analysisKnit{1}{Data exploration}{knit:explore}{explore}
+\analysisKnit{2}{Initial modelling and selection}{knit:modelling}{02_modelling}
+\analysisKnit{3}{Model refinement}{knit:pass2}{03_pass2}
+\analysisKnit{4}{Interaction tests}{knit:interactions}{04_pass3_interactions}
+\analysisKnit{5}{Diagnostics and influence}{knit:diagnostics}{05_pass4_diagnostics}
+\analysisKnit{6}{Holdout and final refit}{knit:holdout}{06_holdout}

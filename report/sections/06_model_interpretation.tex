@@ -11,9 +11,10 @@ All predictors remained significant at the nominal 5\% level, with the
 largest $p$-value for on-ice goal share ($p=0.004$).
 
 The pooled model accounted for about 79\% of the variation in Game Score
-per game ($R^2=0.788$, adjusted $R^2=0.785$), with a residual standard
-error of 0.153 Game Score per game. These statistics describe the fit on
-the pooled data. The holdout $R^2$ of 0.767 in Section~\ref{sec:validation}
+per game ($R^2=0.788$), with a residual standard error of 0.153 Game Score
+per game. Adjusted $R^2$ was 0.785 after accounting for the number of
+predictors in the model. These statistics describe the fit on the pooled
+data. The holdout $R^2$ of 0.767 in Section~\ref{sec:validation}
 describes predictive performance in a later season.
 
 \subsection{Coefficients}
@@ -43,7 +44,7 @@ comparison holds the other predictors fixed.
     On-ice Corsi share            & $ 1.977$ & $[ 1.500,\, 2.453]$ & $<0.001$ \\
     Offensive-zone start share    & $-0.301$ & $[-0.450,\,-0.153]$ & $<0.001$ \\
     Net penalties per game        & $ 0.303$ & $[ 0.142,\, 0.463]$ & $<0.001$ \\
-    On-ice goal share             & $-0.410$ & $[-0.689,\,-0.131]$ & $ 0.004$ \\
+    On-ice goal share             & $-0.410$ & $[-0.689,\,-0.132]$ & $ 0.004$ \\
     \bottomrule
   \end{tabular}
   \par\smallskip
@@ -71,7 +72,10 @@ comparison holds the other predictors fixed.
     and the other predictors.
 \end{itemize}
 
-At the same shot share, higher prior on-ice goal share lowered the fitted
+At the same Corsi share and other predictor values, skaters with more
+offensive-zone starts had lower fitted scores, consistent with some of
+their shot share reflecting favourable deployment. At the same shot
+share, higher prior on-ice goal share lowered the fitted
 score. This is consistent with some of the difference between goals and
 shot share reflecting shooting or goaltending variation that does not persist.
 
