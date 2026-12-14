@@ -853,7 +853,7 @@ information (F = 6.56, p = 0.011) with a negative coefficient. All VIFs stay bel
 Corsi % 7.2 (up from 5.2, because goal share and shot share overlap), goal share 5.1. Against
 `p2_collin`, the new model `p2_extra` raises adjusted R² from 0.7940 to 0.7973, lowers BIC by
 1.8, and lowers LOO RMSE from 0.1523 to 0.1512. The paired t-test on each player's LOO error is
-not significant (p = __), so the gain is consistent but small.
+not significant (p = 0.258), so the gain is consistent but small.
 
 **Meaning for the model:**
 

@@ -34,8 +34,8 @@ higher BIC (Table~\ref{tab:model-building}).
 \subsection{Categorical predictors}
 
 The initial reference levels were centre, left shooting hand, top team tier
-and no team change. During selection, all indicators for a factor and all
-three lags of a statistic were considered as groups. A partial $F$-test
+and no team change. During selection, all indicators for a categorical factor and all
+three lag years of a statistic were considered and added as groups. A partial $F$-test
 supported grouping centres and wings together ($F=0.41$, $p=0.66$), with
 forward as the new reference level. Equally spaced team-tier scores were
 rejected ($F=8.18$, $p=0.004$), so tier remained categorical until it was
@@ -92,12 +92,14 @@ Replacing tier with the destination team's prior-season points percentage
 lowered BIC by 8.3 and used one fewer coefficient. The paired comparison
 of leave-one-out squared errors gave $p=0.51$. Checks of old-team
 strength, direction of the move and earlier team history did not support
-adding those terms. Adding age squared to linear age gave $p=0.55$ and
-increased BIC by 5.7. Hinge and spline age curves offered little improvement
-in this sample, so age was kept linear over the range represented by
-established skaters. HockeyViz's aging curves account for changes in who
-is observed in the NHL as skaters enter and leave the league~\cite{mccurdy2022age}.
-The age estimate here is specific to skaters who met the sample criteria.
+adding those terms. Adding age squared gave $p=0.55$ and raised BIC by
+5.7. Hinge and spline age curves offered little improvement. The
+games-played rules retained 43 of 312 skaters aged 25 or younger (14\%),
+compared with 376 of 601 older skaters (63\%) in 2024--25. That left
+little data on the rising side of an aging curve, so the linear age
+term describes established skaters. HockeyViz's aging curves account
+for changes in who is observed as skaters enter and leave the
+NHL~\cite{mccurdy2022age}, and is likely a better source for younger skaters than the linear term in this model.
 
 \subsection{Multicollinearity and lag weighting}
 
@@ -127,13 +129,16 @@ weight by the games played, giving shorter seasons less influence:
 \end{figure}
 
 After pooling the lags, on-ice Corsi and expected-goal shares remained
-highly correlated ($r=0.96$, VIFs 15.8 and 12.3). Dropping expected-goal
-share reduced Corsi's VIF to 5.2 and lowered BIC by 2.7, with little change
-in LOO RMSE. Relative Corsi (on-ice minus off-ice share) was also tested.
-Replacing raw Corsi with it raised BIC by 29.8. In the final model, the
-largest VIFs were 8.2 for goals and 7.2 for Corsi share.
+highly correlated ($r=0.96$, VIFs 15.8 and 12.3). Corsi counts all shot
+attempts, including blocks. Dropping it raised LOO RMSE from 0.1521 to
+0.1564 and BIC by 19.7. Dropping expected-goal share barely changed LOO
+RMSE (0.1523), lowered BIC by 2.7 and reduced Corsi's VIF to 5.2.
+These comparisons favoured keeping Corsi. Replacing raw Corsi with
+relative Corsi (on-ice minus off-ice share) was tested, but raised BIC by 29.8. The final
+model's largest VIFs were 8.2 for goals and 7.2 for Corsi share.
 
 \subsection{Nonlinearity and transformations}
+\label{sec:pdo-regression}
 
 Component-plus-residual plots showed mild bends at the extremes for some
 predictors. The natural spline comparisons had Bonferroni-adjusted
@@ -141,26 +146,33 @@ $p$-values of at least 0.47 and raised BIC. The
 \notebookref{pass2}{refinement notebook} also retested seven omitted
 predictors as linear and spline terms, including power-play and penalty-kill
 shares, ice time per game and net faceoffs. None lowered BIC, and the
-largest LOO RMSE gain was 0.0003 (ice time). Goals and assists may already
-capture some of the extra production that power-play minutes enable.
+largest LOO RMSE gain was 0.0003 (ice time). Goals and assists likely
+already capture some of the extra production that power-play minutes enable.
 Box--Cox is assessed in Section~\ref{sec:validation}.
 
 On-ice goal share was retained after games-played weighting ($p=0.011$).
 Its negative coefficient means that higher past goal share at the same
 shot share lowers the fitted next-season score. This pattern is consistent
-with some of the difference between goals and shots failing to persist.
+with regression toward the mean observed for teams and players with high PDO
+(on ice shooting percentage plus save percentage)~\cite{desjardins2019pdo}.
 
 \subsection{Interactions}
 
 The \notebookref{interactions}{interaction analysis} tested whether
-changing teams altered how prior production and power-play share carried
-over. Planned tests used Holm adjustment within each family. The closest
-results were team change by weighted points per game (raw
-$p=0.042$, adjusted $p=0.21$) and age by the same production measure (raw
-$p=0.044$, adjusted $p=0.13$).
-A Chow test gave $p=0.52$ for separate slopes by position group. None of the
-66 pairs in the exploratory screen passed the Bonferroni adjustment, so
-the additive specification was retained.
+changing teams altered how prior production, power-play share, on-ice
+goal share, old-team shot context or destination-team strength carried
+over. It also tested production by age and power-play role, centre by
+net faceoffs, and prior moves as a main effect.
+
+To limit false positives from trying many terms, the planned families
+required the expected sign, lower BIC and Holm-adjusted $p<0.05$.
+The closest results were team change by weighted points per game
+(raw $p=0.042$, adjusted $p=0.21$) and age by the same measure (raw
+$p=0.044$, adjusted $p=0.13$). Both raised BIC by 1.8.
+The rule for considering position-specific slopes required a significant
+Chow test ($p=0.52$). The separate screen of 66 pairs required lower BIC
+and Bonferroni-adjusted $p<0.05$. None met the rule, so the additive
+specification was retained.
 
 \subsection{Final model}
 

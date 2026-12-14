@@ -4,18 +4,14 @@
 
 GitHub repository: \url{https://github.com/dgibb04/nhl-goal-projection}.
 
-The accompanying \path{nhl-report-source.zip} contains the submission
-version of the annotated R scripts, R Markdown notebooks, raw CSV
+The repository contains the annotated R scripts, R Markdown notebooks, raw CSV
 snapshots and LaTeX sources. Use the saved inputs in \path{data/raw/}
 to reproduce the results. The standings script
 \path{R/01_get_standings.R} is for refreshing the NHL API snapshot.
 
 The analysis was rebuilt on Windows with R 4.6.1 and Pandoc 3.10.
-Package versions from the verified run are in
-\path{tested-session-info.txt} in the archive. The historical
-\path{renv.lock} omits \texttt{gridExtra}, \texttt{lmtest} and
-\texttt{sandwich}. For a fresh R 4.6 installation, install the
-required packages in R:
+\verb|report/reproduce.R| records the package versions of each run in
+\path{output/session-info.txt}. For a fresh R 4.6 installation, install the required packages in R:
 
 \begin{quote}
 \small

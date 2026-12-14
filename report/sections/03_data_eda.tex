@@ -3,16 +3,15 @@
 
 \subsection{Data sources and sample construction}\label{sec:data-construction}
 
-The analysis uses three public data inputs. MoneyPuck.com provides the
-skater summaries for 2021--22 through 2025--26 under \emph{Season Level
-Data} on its downloads page~\cite{moneypuck}. The same page links to a
-\href{https://moneypuck.com/moneypuck/playerData/playerBios/allPlayersLookup.csv}{player lookup file}
-under \emph{Player Biography Data}. Birth date (for age) and shooting hand
-were taken from that file. For four qualifying skaters with missing values,
-both fields were filled from NHL player records~\cite{nhlbios}. Final regular-season standings came from the NHL Web
-API~\cite{nhlstandings}. The project keeps the five skater CSVs,
-\path{allPlayersLookup.csv}, the MoneyPuck data dictionary and the
-\path{standings.csv} snapshot in \path{data/raw/}. Appendix~\ref{app:reproduction}
+MoneyPuck.com provides the 2021--22 through 2025--26 skater summaries
+under \emph{Season Level Data} and defines their fields in its
+\href{https://github.com/dgibb04/nhl-goal-projection/blob/master/data/raw/MoneyPuckDataDictionaryForPlayers.csv}{player data dictionary}~\cite{moneypuck}.
+Birth date (for age) and shooting hand came from MoneyPuck's
+\href{https://moneypuck.com/moneypuck/playerData/playerBios/allPlayersLookup.csv}{player lookup file},
+with both fields filled from NHL player records for four
+skaters~\cite{nhlbios}. Final regular-season standings came from the
+NHL Web API~\cite{nhlstandings}. The skater summaries, lookup file,
+dictionary and standings snapshot are in \path{data/raw/}. Appendix~\ref{app:reproduction}
 describes how to build the modelling data from these files.
 
 Each observation is one skater in one target season, $t$. Performance
@@ -29,8 +28,8 @@ player-seasons from 476 skaters. There are 419 observations for
 Each raw skater file contains 154 columns. A number of columns were removed to reduce redundancy and improve the quality of the data. Exact duplicates, algebraically
 redundant measures, zero-variance columns and statistics recorded
 inconsistently across arenas, including hits, takeaways and giveaways,
-were screened out. For example, total shot attempts can be reconstructed
-from shots on goal, missed shots and blocked shots. Retained event counts
+were screened out. As an example, total shot attempts can be reconstructed
+from shots on goal, missed shots and blocked shots, so it was removed. Retained event counts
 were converted to per-game rates within each season so skaters with
 different numbers of games could be compared. On-ice shot and goal shares
 were calculated from raw counts to avoid rounding in the supplied share
@@ -39,24 +38,25 @@ columns.
 Team strength is the recorded target-season team's points percentage in
 the previous season's standings. A team change occurs when that team
 differs from the skater's recorded team in season $t-1$, with Arizona
-and Utah treated as the same franchise for the relocation. Traded
+and Utah treated as the same franchise with their relocation in 2024. Traded
 skaters appear once per season under their last team. As a result,
 team assignment can reflect a midseason trade, and the holdout
 evaluation is conditional on that recorded assignment.
 
 \subsection{Variables and exploratory summaries}
 
-The response is total target-season Game Score divided by games played.
+The target variable is total target-season Game Score divided by games played.
 Primary and secondary assists, goals, shots on goal and net penalties
 (drawn minus taken) are per-game rates. Corsi and goal share are the
 shares of on-ice shot attempts and goals credited to the skater's team while he is on the ice.
 Offensive-zone start share is the proportion of offensive starts among
-offensive and defensive zone starts. The initial candidates also included
+offensive and defensive zone starts (shifts starting with an offensive- or defensive-zone faceoff). The initial candidates also included
 individual expected goals, on-ice Fenwick and expected-goal shares, blocked
 shots, net faceoffs, minutes per game, prior games played, and the shares
-of total ice time on the power play (5-on-4) and penalty kill (4-on-5). The
-\notebookref{modelling}{initial modelling notebook} gives their definitions,
-summary statistics and exploratory plots.
+of total ice time on the power play (5-on-4) and penalty kill (4-on-5).
+\notebookref{explore}{Appendix~B.1} lists every column in the dataset, and
+\notebookref{modelling}{Appendix~B.2} gives the variable table and the full
+exploratory summaries.
 
 The training sample included 279 forwards and 140 defencemen, and 136
 skaters changed teams. Table~\ref{tab:eda-summary} summarizes the response
@@ -98,7 +98,7 @@ The distributions are right-skewed, with a wider spread for forwards
 than for defencemen (Figure~\ref{fig:eda-score}, left). The scatterplot
 shows persistence with some regression toward the mean. Most candidate
 statistics correlated more strongly with target-season Game Score at
-shorter lags. Prior-season Corsi and Fenwick shares had $r\approx0.99$.
+shorter lags. Prior-season Corsi and Fenwick shares had $r\approx0.99$, indicating that they contain essentially the same information, which makes sense, given they both measure shot attempt shares.
 Deployment measures shifted more after team moves than individual scoring
 rates did. These patterns motivated tests of recency weights, overlapping
 predictors and mover interactions in Section~\ref{sec:building}.

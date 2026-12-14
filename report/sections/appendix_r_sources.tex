@@ -2,10 +2,9 @@
 \section{Supporting R Code}\label{app:r-sources}
 
 These listings contain the annotated scripts used to build the data, fit
-and log the models, and generate the report outputs. The project startup
-file and generated \texttt{renv} bootstrap follow the analysis scripts,
-along with the Lua filter that formats the notebook tables for PDF.
-All original files are also in the attached source archive.
+and log the models, and generate the report outputs. All project files, including the
+\texttt{renv} setup and the PDF table filter, are in the GitHub
+repository (Appendix~\ref{app:reproduction}).
 
 \lstset{
   language=R,
@@ -35,9 +34,3 @@ All original files are also in the attached source archive.
 \rsource{R/selection_helpers.R}{Model selection utilities}
 \rsource{R/model_log.R}{Model logging utilities}
 \rsource{report/build_section4_figure.R}{Generate the lag-weight figure}
-\rsource{.Rprofile}{Project startup}
-\rsource{renv/activate.R}{Generated renv bootstrap}
-
-\subsection{\texorpdfstring{\texttt{\detokenize{report/knit_table_layout.lua}}}{PDF table layout filter}}
-\label{source:pdf-table-layout}
-\lstinputlisting[language={[5.2]Lua}]{../report/knit_table_layout.lua}

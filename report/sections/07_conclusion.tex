@@ -28,12 +28,14 @@ rosters and repeating the comparison across additional seasons would
 test how much of the gain carries over to a forecast made before the
 start of play.
 
-An extension could remove the minimum games-played requirements and use
-a flexible look-back that accommodates zero, one or many prior NHL
-seasons. Recency weights could be learned from the training data, with
-short records given less weight and older seasons gradually discounted.
-For skaters with no NHL history, an age-and-position baseline could be
-refined with minor-league or junior production and draft position where
-available, with a separate indicator for undrafted skaters.
-Later-season evaluation could compare accuracy and interval coverage by
+An extension could remove the minimum games-played requirements and use a flexible 
+look-back that accommodates zero, one or many prior NHL seasons. Recency weights could 
+be learned from the training data, with short records given less weight and older seasons 
+gradually discounted. A longer look-back would also help separate finishing skill from luck. 
+With only three seasons, the on-ice goal-share term cannot tell a lucky season from a player who 
+converts chances above expected throughout his career, which may explain the under-prediction of 
+elite finishers such as Monahan and Draisaitl (Section 5.2). Career-long finishing records would let the model 
+discount a high goal share only when it is out of line with the player's history. For skaters with no NHL history, 
+an age-and-position baseline could be refined with minor-league or junior production and draft position where available,
+with a separate indicator for undrafted skaters. Later-season evaluation could compare accuracy and interval coverage by
 amount of prior NHL experience.

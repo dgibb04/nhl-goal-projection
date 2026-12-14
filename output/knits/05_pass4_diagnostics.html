@@ -653,19 +653,18 @@ tibble(term   = names(coef(m_cur)),
 </tr>
 </tbody>
 </table>
-<p><strong>Result (2):</strong> Box-Cox gives λ = 0.72 (95% CI 0.61 to
+<p><strong>Result (2):</strong> Box-Cox gives λ = 0.72 (95% CI 0.62 to
 0.83), which excludes 1: the data favours a mild transformation,
 consistent with the floor effect at low values. Refitting with λ = 0.75,
-a round value inside the interval, [evens out the spread / reduces but
-doesn’t remove it] (score test p = __, vs 0.013 untransformed), but
-doesn’t improve prediction: LOO RMSE on the original scale is 0.1516,
-against 0.1512 for the untransformed model. A stronger transformation
-(square root, outside the interval) predicts worse still (0.1555): the
-further the response is transformed, the worse the predictions. With HC3
-robust standard errors, every term remains significant at the 5% level
-(largest p = 0.011, position group); the robust standard errors differ
-from the ordinary ones by at most 17% (goals 0.151 → 0.176; primary
-assists 0.137 → 0.161).</p>
+a round value inside the interval, evens out the spread (score test p =
+0.748, vs 0.013 untransformed), but doesn’t improve prediction: LOO RMSE
+on the original scale is 0.1516, against 0.1512 for the untransformed
+model. A stronger transformation (square root, outside the interval)
+predicts worse still (0.1555): the further the response is transformed,
+the worse the predictions. With HC3 robust standard errors, every term
+remains significant at the 5% level (largest p = 0.011, position group);
+the robust standard errors differ from the ordinary ones by at most 17%
+(goals 0.151 → 0.176; primary assists 0.137 → 0.161).</p>
 <p><strong>Meaning for the model:</strong> The uneven spread is real but
 mild, and it affects only low-scoring players. It affects standard
 errors and prediction intervals, not the coefficient estimates, and the
@@ -1065,8 +1064,10 @@ screening threshold (0.0095), 13 exceed the leverage threshold (2p/n =
 0.062) and 4 have |studentized residual| &gt; 3. The Bonferroni outlier
 test flags one player, Sean Monahan (studentized residual 4.39, adjusted
 p = 0.006): his season is the one the model explains least, but it is a
-real season, not a data error. The highest-leverage player is Alex
-Ovechkin (0.068), the oldest in the sample at 39.</p>
+real season, not a data error. The highest-leverage player is Connor
+McDavid (0.096), who led the sample in weighted primary assists per
+game. Alex Ovechkin, the oldest in the sample at 39, also has elevated
+leverage (0.068).</p>
 <p>Refitting without the 24 players above 4/n changes no coefficient’s
 sign or significance; every p-value gets smaller, as expected when the
 largest misses are removed. The largest change is 0.80 standard errors,
