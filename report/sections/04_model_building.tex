@@ -99,7 +99,7 @@ compared with 376 of 601 older skaters (63\%) in 2024--25. That left
 little data on the rising side of an aging curve, so the linear age
 term describes established skaters. HockeyViz's aging curves account
 for changes in who is observed as skaters enter and leave the
-NHL~\cite{mccurdy2022age}, and is likely a better source for younger skaters than the linear term in this model.
+NHL~\cite{mccurdy2022age} and are likely a better source for younger skaters than the linear term in this model.
 
 \subsection{Multicollinearity and lag weighting}
 
@@ -154,7 +154,7 @@ On-ice goal share was retained after games-played weighting ($p=0.011$).
 Its negative coefficient means that higher past goal share at the same
 shot share lowers the fitted next-season score. This pattern is consistent
 with regression toward the mean observed for teams and players with high PDO
-(on ice shooting percentage plus save percentage)~\cite{desjardins2019pdo}.
+(on-ice shooting percentage plus save percentage)~\cite{desjardins2019pdo}.
 
 \subsection{Interactions}
 
@@ -169,8 +169,7 @@ required the expected sign, lower BIC and Holm-adjusted $p<0.05$.
 The closest results were team change by weighted points per game
 (raw $p=0.042$, adjusted $p=0.21$) and age by the same measure (raw
 $p=0.044$, adjusted $p=0.13$). Both raised BIC by 1.8.
-The rule for considering position-specific slopes required a significant
-Chow test ($p=0.52$). The separate screen of 66 pairs required lower BIC
+A Chow test found no evidence for position-specific slopes ($p=0.52$). The separate screen of 66 pairs required lower BIC
 and Bonferroni-adjusted $p<0.05$. None met the rule, so the additive
 specification was retained.
 

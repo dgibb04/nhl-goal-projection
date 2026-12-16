@@ -6,3 +6,14 @@
 \renewcommand{\paragraph}{\@startsection{paragraph}{4}{\z@}%
   {1.3ex plus 0.4ex}{0.6ex}{\normalfont\normalsize\bfseries}}
 \makeatother
+
+% Latin Modern lacks these characters, so typeset them from the math fonts.
+\catcode`α=\active \protected\defα{\ensuremath{\alpha}}
+\catcode`λ=\active \protected\defλ{\ensuremath{\lambda}}
+\catcode`χ=\active \protected\defχ{\ensuremath{\chi}}
+\catcode`≤=\active \protected\def≤{\ensuremath{\le}}
+\catcode`≥=\active \protected\def≥{\ensuremath{\ge}}
+\catcode`₁=\active \protected\def₁{\ensuremath{_1}}
+\catcode`₂=\active \protected\def₂{\ensuremath{_2}}
+\catcode`₃=\active \protected\def₃{\ensuremath{_3}}
+\catcode`ⱼ=\active \protected\defⱼ{\ensuremath{_j}}
